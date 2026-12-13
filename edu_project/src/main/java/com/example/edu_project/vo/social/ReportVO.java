@@ -28,7 +28,7 @@ public class ReportVO {
     @Schema(description = "被举报用户信息")
     private UserVO reportedUser;
 
-    @Schema(description = "举报目标类型：post=文章, comment=评论, user=用户")
+    @Schema(description = "举报目标类型：post=文章, circle_post=动态, comment=评论, user=用户")
     private String targetType;
 
     @Schema(description = "举报目标ID")

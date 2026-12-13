@@ -81,13 +81,7 @@
         <div class="report-header">
           <div class="report-header-left">
             <span class="report-type" :class="report.targetType">{{
-              report.targetType === 'post'
-                ? '文章'
-                : report.targetType === 'comment'
-                  ? '评论'
-                  : report.targetType === 'user'
-                    ? '用户'
-                    : report.targetType
+              reportTargetLabels[report.targetType] || '未知类型'
             }}</span>
             <span
               class="report-status"
@@ -153,13 +147,15 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import type { Report } from '@/types'
+import { reportTargetLabels } from '../common/reportTarget'
 import { reportApi } from '../../api/report'
 import { formatRelativeTime } from '../../utils'
 import { useLogger } from '../../utils/logger'
 
 const router = useRouter()
 const logger = useLogger('MyReports')
-const reports = ref<any[]>([])
+const reports = ref<Report[]>([])
 const loading = ref(false)
 const error = ref('')
 const page = ref(1)

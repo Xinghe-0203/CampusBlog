@@ -3,7 +3,14 @@
   color-scheme: light;
   --campus-width: min(1180px, calc(100% - clamp(24px, 6vw, 80px)));
   --font-display: var(--font-sans);
-  --text-muted: #5f6d80;
+  --text-muted: #696e79;
+  --text-secondary: #515763;
+  --journal-line: rgb(39 47 65 / 11%);
+  --journal-edge: rgb(39 47 65 / 12%);
+  --journal-shadow: 0 4px 14px rgb(35 52 79 / 5%);
+  --journal-glass: var(--surface);
+  --journal-paper: var(--surface);
+  --journal-tint: #edf0f4;
   --bg-primary: #f1f5fa;
   --background-gradient: linear-gradient(155deg, #eff5ff, #f7f8fa 44%, #eef4f7);
   --campus-border: #dae3ef;
@@ -14,6 +21,11 @@
 
 .dark-mode {
   --text-muted: #a5b0bf;
+  --journal-line: rgb(242 247 255 / 13%);
+  --journal-edge: rgb(242 247 255 / 18%);
+  --journal-glass: var(--surface);
+  --journal-paper: var(--surface);
+  --journal-tint: #2a303e;
   --text-secondary: #bec8d8;
   --campus-inset: rgb(174 199 238 / 10%);
   --surface: #202733;
@@ -33,6 +45,17 @@
   @media screen and (not (prefers-reduced-transparency: reduce)) and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
     #campus-blog[data-material='glass'] {
       --campus-filter: blur(var(--campus-blur)) saturate(150%);
+      --journal-paper: linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--surface) 62%, transparent),
+        color-mix(in srgb, var(--surface) 90%, transparent)
+      );
+      --journal-glass: color-mix(in srgb, var(--surface) 56%, transparent);
+      --journal-tint: color-mix(in srgb, var(--text-muted) 10%, transparent);
+      --journal-edge: var(--campus-edge);
+      --journal-shadow:
+        inset 0 1px 1px var(--campus-edge), 0 0 0 1px var(--campus-inset),
+        0 6px 22px rgb(33 44 69 / 5%);
       --campus-nav: color-mix(in srgb, var(--surface) 82%, transparent);
       --campus-panel: linear-gradient(
         140deg,
@@ -71,8 +94,12 @@ html:has(.campus-dialog[open]) {
   transform: none;
 }
 #campus-blog .post-article {
-  padding: clamp(16px, 4vw, 44px);
+  padding: clamp(20px, 4.7vw, 58px);
   overflow-wrap: anywhere;
+  background: var(--journal-paper, var(--surface));
+  border-radius: var(--campus-radius, 36px);
+  border-color: var(--journal-edge, var(--border));
+  box-shadow: var(--journal-shadow, var(--campus-shadow));
 }
 #campus-blog .post-detail-page {
   background: none;
@@ -80,26 +107,52 @@ html:has(.campus-dialog[open]) {
 #campus-blog .post-layout {
   width: var(--campus-width);
   padding-inline: 0;
-  max-width: 1070px;
-  gap: 24px;
+  max-width: 1080px;
+  gap: clamp(22px, 4vw, 52px);
 }
 #campus-blog .post-main {
   max-width: 800px;
 }
+#campus-blog .post-detail-page .hero-cover {
+  width: var(--campus-width);
+  max-width: 1080px;
+  height: clamp(200px, 39vw, 392px);
+  margin: 0 auto 20px;
+  border-radius: var(--campus-radius, 36px);
+}
 #campus-blog .post-article .post-title {
-  font-size: clamp(26px, 3vw, 38px);
-  line-height: 1.35;
+  font-family: var(--font-sans);
+  font-size: clamp(31px, 4.35vw, 53px);
+  line-height: 1.17;
+  letter-spacing: -0.055em;
+  margin-top: 0;
 }
 #campus-blog .post-article .post-header {
-  margin-bottom: 22px;
+  margin-bottom: clamp(22px, 4vw, 42px);
 }
 #campus-blog .post-article .author-card {
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: clamp(20px, 4vw, 36px);
+  border-width: 1px 0;
+  border-radius: 0;
+  border-color: var(--border);
+  background: transparent;
+  box-shadow: none;
 }
 #campus-blog .post-article .author-info {
   min-width: 0;
+}
+#campus-blog .post-detail-page :is(.toc-card, .info-card) {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  padding-inline: 10px;
+}
+#campus-blog .post-detail-page .sidebar-actions {
+  background: var(--journal-glass, var(--surface));
+  border-radius: 26px;
+  border-color: var(--journal-edge, var(--border));
 }
 #campus-blog .post-article :is(.markdown-body, .markdown-body p, .markdown-body li) {
   font-size: var(--reading-size);

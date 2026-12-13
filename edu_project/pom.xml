@@ -14,10 +14,10 @@
 
     <!-- 项目基本信息 -->
     <groupId>com.example</groupId>
-    <artifactId>edu_project</artifactId>
+    <artifactId>campus-circle</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>edu_project</name>
-    <description>校园博客论坛系统 - 后端</description>
+    <name>campus-circle</name>
+    <description>校园圈 - 单 JAR 应用</description>
 
     <!-- 项目配置属性 -->
     <properties>
@@ -197,7 +197,7 @@
 
     <!-- Maven 构建插件 -->
     <build>
-        <finalName>campus-blog</finalName>
+        <finalName>${project.artifactId}</finalName>
         <plugins>
             <!-- Run only when packaging. A plain "mvn test" never reinstalls Node or touches the frontend. -->
             <plugin>

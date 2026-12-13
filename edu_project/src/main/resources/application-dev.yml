@@ -1,6 +1,6 @@
 # ==================== 开发环境配置 ====================
-# 激活方式：java -jar app.jar --spring.profiles.active=dev
-# 或设置环境变量：spring_profiles_active=dev
+# 激活方式：java -jar campus-circle.jar --spring.profiles.active=dev
+# 或设置环境变量：SPRING_PROFILES_ACTIVE=dev
 
 spring:
   jackson:

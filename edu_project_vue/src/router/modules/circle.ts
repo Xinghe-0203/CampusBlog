@@ -1,5 +1,5 @@
 /**
- * 校友圈路由模块
+ * 校园动态路由模块
  */
 import type { RouteRecordRaw } from 'vue-router'
 import { lazyLoad } from '../helpers'
@@ -9,7 +9,7 @@ const circleRoutes: RouteRecordRaw[] = [
     path: '/circle',
     name: 'Circle',
     component: lazyLoad(() => import('@/views/circle/Circle.vue')),
-    meta: { title: '校友圈' }
+    meta: { title: '校园动态' }
   },
   {
     path: '/circle/post',

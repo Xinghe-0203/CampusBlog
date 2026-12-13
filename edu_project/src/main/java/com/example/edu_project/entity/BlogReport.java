@@ -32,12 +32,12 @@ public class BlogReport implements Serializable {
     private Long reportedUserId;
 
     /**
-     * 举报目标类型：post=文章, comment=评论, user=用户
+     * 举报目标类型：post=文章, circle_post=动态, comment=评论, user=用户
      */
     private String targetType;
 
     /**
-     * 举报目标ID（文章ID、评论ID或用户ID）
+     * 举报目标ID（文章ID、动态ID、评论ID或用户ID）
      */
     private Long targetId;
 

@@ -1,7 +1,6 @@
 package com.example.edu_project.common.exception;
 
 import com.example.edu_project.common.result.Result;
-import com.example.edu_project.config.web.RateLimitProperties;
 import com.example.edu_project.utils.JwtUtils;
 import com.example.edu_project.utils.UserContext;
 import jakarta.validation.Valid;
@@ -45,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @WithMockUser
-@Import({GlobalExceptionHandlerTest.TestController.class, RateLimitProperties.class})
+@Import(GlobalExceptionHandlerTest.TestController.class)
 public class GlobalExceptionHandlerTest {
 
     @Autowired

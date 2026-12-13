@@ -2,7 +2,7 @@
   <div class="admin-circle">
     <div class="admin-container">
       <div class="page-header">
-        <h2>校友圈管理</h2>
+        <h2>校园动态管理</h2>
         <div class="search-bar glass">
           <div class="search-input-wrapper">
             <svg
@@ -107,7 +107,7 @@
                   >
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                   </svg>
-                  <span>暂无校友圈数据</span>
+                  <span>暂无校园动态数据</span>
                 </div>
               </td>
             </tr>
@@ -221,7 +221,7 @@
     <div v-if="detailDialog" class="dialog-overlay" @click.self="detailDialog = false">
       <div class="dialog glass">
         <div class="dialog-header">
-          <h3>校友圈详情 #{{ detailData?.id }}</h3>
+          <h3>校园动态详情 #{{ detailData?.id }}</h3>
           <button class="dialog-close" @click="detailDialog = false">
             <svg
               width="20"
@@ -405,7 +405,7 @@ const viewDetail = async (post: any) => {
 const toggleStatus = async (post: any) => {
   const newStatus = post.status === 1 ? 0 : 1
   const action = newStatus === 1 ? '显示' : '隐藏'
-  const ok = await confirm(`确定${action}该校友圈动态吗？`, `${action}动态`)
+  const ok = await confirm(`确定${action}该动态吗？`, `${action}动态`)
   if (!ok) return
   try {
     await adminApi.updateCircleStatus(post.id, { status: newStatus })
@@ -418,7 +418,7 @@ const toggleStatus = async (post: any) => {
 }
 
 const deletePost = async (post: any) => {
-  const ok = await confirm('确定删除该校友圈动态吗？此操作不可恢复。', '删除动态')
+  const ok = await confirm('确定删除该动态吗？此操作不可恢复。', '删除动态')
   if (!ok) return
   try {
     await adminApi.deleteCirclePost(post.id)

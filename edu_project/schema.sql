@@ -1,5 +1,5 @@
 -- ============================================================================
--- 校园博客论坛系统 - 数据库初始化脚本 (Campus Blog Forum System)
+-- 校园圈 - 数据库初始化脚本
 -- ============================================================================
 -- 作者: Xinghe / 刘畅
 -- 作者网站 starsx.top
@@ -9,7 +9,7 @@
 -- 数据库版本: MySQL 8.0 及以上
 -- 字符集: utf8mb4 (支持 emoji 表情和特殊字符)
 -- 说明:
---   本脚本用于创建校园博客论坛系统的核心数据表
+--   本脚本用于创建校园圈的核心数据表
 --   采用"逻辑删除"策略，确保数据可追溯，防止误删
 --   所有表均使用 InnoDB 引擎，保证事务支持和行级锁
 -- ============================================================================
@@ -1025,3 +1025,16 @@ CREATE INDEX idx_trending_date_score ON blog_trending (date, score DESC);
 CREATE INDEX idx_post_tag_tag_id ON blog_post_tag (tag_id, post_id);
 CREATE INDEX idx_user_create_time ON sys_user (create_time DESC);
 CREATE UNIQUE INDEX idx_user_email_unique ON sys_user (email);
+
+-- 校园圈私人收藏。选择已有 CampusWall 库后执行，可重复运行；不修改已有动态或文章收藏。
+CREATE TABLE IF NOT EXISTS blog_circle_bookmark (
+    bookmark_id BIGINT NOT NULL AUTO_INCREMENT,
+    owner_id BIGINT NOT NULL,
+    post_id BIGINT NOT NULL,
+    saved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (bookmark_id),
+    UNIQUE KEY uk_circle_bookmark_owner_post (owner_id, post_id),
+    KEY idx_circle_bookmark_owner_order (owner_id, bookmark_id),
+    FOREIGN KEY (owner_id) REFERENCES sys_user (id) ON DELETE CASCADE,
+    FOREIGN KEY (post_id) REFERENCES blog_circle_post (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='校园圈私人收藏';

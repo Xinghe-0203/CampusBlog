@@ -1,5 +1,5 @@
 /**
- * 校友圈接口
+ * 校园动态接口
  */
 
 import api from './index'
@@ -49,21 +49,30 @@ export const circleApi = {
   /**
    * 获取推荐动态
    */
-  getRecommendFeed(params: {
-    pageNum?: number
-    pageSize?: number
-  }): Promise<PaginatedResponse<CirclePost>> {
-    return api.get('/circle/feed/recommend', { params })
+  getRecommendFeed(
+    params: {
+      pageNum?: number
+      pageSize?: number
+      sort?: 'latest' | 'hot'
+      topicId?: number
+      keyword?: string
+    },
+    signal?: AbortSignal
+  ): Promise<ApiResponse<CirclePost[]>> {
+    return api.get('/circle/feed/recommend', { params, signal })
   },
 
   /**
    * 获取关注动态
    */
-  getFollowingFeed(params: {
-    pageNum?: number
-    pageSize?: number
-  }): Promise<PaginatedResponse<CirclePost>> {
-    return api.get('/circle/feed/following', { params })
+  getFollowingFeed(
+    params: {
+      pageNum?: number
+      pageSize?: number
+    },
+    signal?: AbortSignal
+  ): Promise<ApiResponse<CirclePost[]>> {
+    return api.get('/circle/feed/following', { params, signal })
   },
 
   /**
@@ -76,14 +85,16 @@ export const circleApi = {
   /**
    * 点赞/取消点赞
    */
-  toggleLike(postId: number | string): Promise<ApiResponse<{ liked: boolean }>> {
+  toggleLike(
+    postId: number | string
+  ): Promise<ApiResponse<{ action: 'like' | 'unlike'; likeCount: number }>> {
     return api.post(`/circle/like/${postId}`)
   },
 
   /**
    * 检查点赞状态
    */
-  checkLikeStatus(postId: number | string): Promise<ApiResponse<{ liked: boolean }>> {
+  checkLikeStatus(postId: number | string): Promise<ApiResponse<boolean>> {
     return api.get(`/circle/like/check/${postId}`)
   },
 
@@ -93,7 +104,7 @@ export const circleApi = {
   getComments(
     postId: number | string,
     params: { pageNum?: number; pageSize?: number }
-  ): Promise<PaginatedResponse<CircleComment>> {
+  ): Promise<ApiResponse<CircleComment[]>> {
     return api.get(`/circle/comment/${postId}`, { params })
   },
 

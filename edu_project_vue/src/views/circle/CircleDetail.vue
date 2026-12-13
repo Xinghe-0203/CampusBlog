@@ -262,7 +262,14 @@
           </div>
 
           <div class="feed-actions">
-            <button class="action-btn" :class="{ liked: isLiked }" @click="toggleLike">
+            <button
+              class="action-btn"
+              :class="{ liked: isLiked }"
+              :aria-pressed="isLiked"
+              aria-label="点赞"
+              :disabled="likePending"
+              @click="toggleLike"
+            >
               <svg
                 class="like-icon"
                 :class="{ 'animate-pop': likeAnim }"
@@ -279,7 +286,7 @@
               </svg>
               <span>{{ formatNumber(post.likeCount) }}</span>
             </button>
-            <button class="action-btn active-comment">
+            <button class="action-btn active-comment" aria-label="查看评论" @click="jumpToComments">
               <svg
                 width="20"
                 height="20"
@@ -292,7 +299,8 @@
               </svg>
               <span>{{ formatNumber(post.commentCount) }}</span>
             </button>
-            <button class="action-btn" @click="openRepostModal">
+            <CircleBookmarkButton :post-id="Number(post.id)" class="action-btn" compact />
+            <button class="action-btn" aria-label="转发" @click="openRepostModal">
               <svg
                 width="20"
                 height="20"
@@ -324,7 +332,7 @@
           </div>
         </div>
 
-        <div class="comment-section glass">
+        <div ref="commentSection" class="comment-section glass">
           <h3 class="section-title">
             <svg
               width="18"
@@ -384,7 +392,7 @@
             </div>
           </div>
           <div v-else class="login-hint glass">
-            <router-link to="/login">登录</router-link>后参与评论
+            <router-link :to="login()">登录</router-link>后参与评论
           </div>
 
           <div v-if="commentsLoading" class="comment-skeleton">
@@ -566,7 +574,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, watch, onScopeDispose } from 'vue'
+import CircleBookmarkButton from '@/components/circle/CircleBookmarkButton.vue'
+import { provideCircleBookmarks } from '@/composables/useCircleBookmarks'
 import { useRoute, useRouter } from 'vue-router'
 
 import { circleApi } from '../../api/circle'
@@ -584,6 +594,14 @@ const logger = useLogger('CircleDetail')
 const { confirm, ConfirmDialog } = useConfirm()
 
 const post = ref<any>(null)
+const commentSection = ref<HTMLElement>()
+const likePending = ref(false)
+let animationTimer: ReturnType<typeof setTimeout> | undefined
+const login = () => ({ name: 'Login', query: { redirect: route.fullPath } })
+const jumpToComments = () => {
+  commentSection.value?.scrollIntoView({ block: 'start' })
+  commentSection.value?.querySelector('textarea')?.focus({ preventScroll: true })
+}
 const comments = ref<any[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -623,25 +641,21 @@ const getImageGridClass = (count: number) => {
 }
 
 const fetchPost = async () => {
+  const session = userStore.sessionVersion
   const postId = route.params.id as string
   loading.value = true
   error.value = ''
   try {
     const res = await circleApi.getPostById(postId)
+    if (session !== userStore.sessionVersion) return
     post.value = res.data
+    isLiked.value = !!res.data?.isLiked
   } catch (err: any) {
+    if (session !== userStore.sessionVersion) return
     logger.error('fetchPost error', { error: err.message })
     error.value = err.response?.data?.message || '动态不存在或已删除'
   } finally {
-    loading.value = false
-  }
-  if (userStore.isLoggedIn) {
-    try {
-      const likeRes = await circleApi.checkLikeStatus(postId)
-      isLiked.value = likeRes.data?.liked ?? false
-    } catch (err: any) {
-      logger.warn('checkLikeStatus failed', { error: err.message })
-    }
+    if (session === userStore.sessionVersion) loading.value = false
   }
 }
 
@@ -658,39 +672,46 @@ const confirmDeletePost = async () => {
   }
 }
 
+let commentsRequest = 0
 const fetchComments = async () => {
+  const request = ++commentsRequest
   commentsLoading.value = true
   try {
     const res = await circleApi.getComments(route.params.id as string, {})
+    if (request !== commentsRequest) return
     comments.value = Array.isArray(res.data) ? res.data : []
   } catch (err: any) {
     logger.error('fetchComments error', { error: err.message })
   } finally {
-    commentsLoading.value = false
+    if (request === commentsRequest) commentsLoading.value = false
   }
 }
 
 const toggleLike = async () => {
   if (!userStore.isLoggedIn) {
-    router.push('/login')
+    router.push(login())
     return
   }
-  const prev = isLiked.value
-  isLiked.value = !isLiked.value
-  post.value.likeCount += isLiked.value ? 1 : -1
-  likeAnim.value = true
-  setTimeout(() => (likeAnim.value = false), 400)
+  if (likePending.value || !post.value) return
+  const session = userStore.sessionVersion
+  likePending.value = true
   try {
-    await circleApi.toggleLike(route.params.id as string)
-  } catch (err: any) {
-    isLiked.value = prev
-    post.value.likeCount += isLiked.value ? 1 : -1
-    logger.error('toggleLike error', { error: err.message })
+    const { data } = await circleApi.toggleLike(post.value.id)
+    if (!post.value || session !== userStore.sessionVersion) return
+    isLiked.value = data.action === 'like'
+    post.value.likeCount = data.likeCount
+    clearTimeout(animationTimer)
+    likeAnim.value = true
+    animationTimer = setTimeout(() => (likeAnim.value = false), 400)
+  } catch {
+    toast.error('点赞失败，请稍后重试')
+  } finally {
+    if (session === userStore.sessionVersion) likePending.value = false
   }
 }
 
 const submitComment = async () => {
-  if (!commentContent.value.trim()) return
+  if (submitting.value || !commentContent.value.trim()) return
   if (commentContent.value.length > 500) {
     toast.error('评论内容不能超过500个字符')
     return
@@ -716,6 +737,11 @@ const submitComment = async () => {
 }
 
 const startReply = (comment: any) => {
+  if (!userStore.isLoggedIn) {
+    router.push(login())
+    return
+  }
+  jumpToComments()
   replyTarget.value = {
     parentId: comment.parentId || comment.id,
     replyToUserId: comment.user?.id,
@@ -741,7 +767,7 @@ const deleteComment = async (commentId: number | string) => {
 
 const openRepostModal = () => {
   if (!userStore.isLoggedIn) {
-    router.push('/login')
+    router.push(login())
     return
   }
   showRepostModal.value = true
@@ -750,7 +776,7 @@ const openRepostModal = () => {
 
 const openReport = () => {
   if (!post.value) return
-  router.push(`/report/post/${post.value.id}`)
+  router.push(`/report/circle_post/${post.value.id}`)
 }
 
 const closeRepostModal = () => {
@@ -790,20 +816,24 @@ const autoResizeComment = (e: Event) => {
   el.style.height = el.scrollHeight + 'px'
 }
 
-onMounted(() => {
-  fetchPost()
-  fetchComments()
-})
-
+// Route paths remount in App.vue; an account switch must also drop old private data.
 watch(
-  () => route.params.id,
+  () => userStore.sessionVersion,
   () => {
-    if (route.params.id) {
-      fetchPost()
-      fetchComments()
-    }
-  }
+    post.value = null
+    likePending.value = false
+    comments.value = []
+    commentContent.value = ''
+    replyTarget.value = null
+    showPreview.value = false
+    closeRepostModal()
+    fetchPost()
+    fetchComments()
+  },
+  { immediate: true }
 )
+provideCircleBookmarks(() => (post.value ? [Number(post.value.id)] : []))
+onScopeDispose(() => clearTimeout(animationTimer))
 </script>
 
 <style scoped>
@@ -1152,8 +1182,12 @@ watch(
   margin-bottom: var(--spacing-sm);
 }
 
+.comment-section {
+  scroll-margin-top: 100px;
+}
 .feed-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-sm);
 }
 
@@ -1809,6 +1843,15 @@ watch(
 }
 
 @media (max-width: 640px) {
+  .feed-actions {
+    gap: 5px;
+  }
+  .feed-actions .action-btn {
+    min-height: 42px;
+    min-width: 40px;
+    padding: 8px 3px;
+    gap: 3px;
+  }
   .circle-detail-page {
     padding: var(--spacing-sm);
   }

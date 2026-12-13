@@ -8,10 +8,10 @@
       <CircleSidebar />
 
       <!-- Main Content -->
-      <section class="circle-main" aria-label="校友圈动态">
+      <section class="circle-main" aria-label="动态">
         <div class="circle-container">
           <header class="feed-heading">
-            <h1>校友圈</h1>
+            <h1>校园动态</h1>
             <button class="back-btn" @click="router.back()">
               <svg
                 width="14"
@@ -331,6 +331,7 @@ import { useUserStore } from '../../stores/user'
 import { useLogger } from '../../utils/logger'
 import { toast } from '../../utils/toast'
 import CircleSidebar from '../../components/circle/CircleSidebar.vue'
+import { provideCircleBookmarks } from '@/composables/useCircleBookmarks'
 import CirclePostCard from '../../components/circle/CirclePostCard.vue'
 import CreatePostModal from '../../components/circle/CreatePostModal.vue'
 import QuickComposer from '../../components/circle/QuickComposer.vue'
@@ -343,6 +344,7 @@ const logger = useLogger('Circle')
 const loading = ref(false)
 const loadingMore = ref(false)
 const posts = ref<any[]>([])
+provideCircleBookmarks(() => posts.value.map((post) => Number(post.id)))
 const activeTab = ref('recommend')
 const currentPage = ref(1)
 const hasMore = ref(true)
@@ -376,14 +378,10 @@ const fetchPosts = async (reset = false) => {
       activeTab.value === 'following' ? circleApi.getFollowingFeed : circleApi.getRecommendFeed
     const { data } = await fn({ pageNum: page, pageSize })
     if (request !== generation) return
-    const list = Array.isArray(data) ? data : data?.records || []
-    const mapped = list.map((p) => ({ ...p, isLiked: p.isLiked || false, likeAnim: false }))
+    const mapped = data.map((p) => ({ ...p, isLiked: p.isLiked || false, likeAnim: false }))
     posts.value = reset ? mapped : [...posts.value, ...mapped]
     currentPage.value = page
-    hasMore.value =
-      !Array.isArray(data) && typeof data?.pages === 'number'
-        ? page < data.pages
-        : list.length >= pageSize
+    hasMore.value = data.length >= pageSize
   } catch (err: unknown) {
     if (request !== generation) return
     logger.error('fetchPosts error', { error: err instanceof Error ? err.message : '加载失败' })
@@ -401,9 +399,9 @@ const loadMore = () => fetchPosts()
 
 watch(activeTab, retryLoad)
 watch(
-  () => userStore.isLoggedIn,
-  (loggedIn) => {
-    if (!loggedIn && activeTab.value === 'following') activeTab.value = 'recommend'
+  () => userStore.sessionVersion,
+  () => {
+    if (!userStore.isLoggedIn && activeTab.value === 'following') activeTab.value = 'recommend'
     else retryLoad()
   }
 )

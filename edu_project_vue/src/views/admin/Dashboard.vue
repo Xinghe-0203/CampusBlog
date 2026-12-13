@@ -3,7 +3,7 @@
     <header class="dashboard-header">
       <div class="header-title">
         <h1>仪表盘</h1>
-        <span class="header-sub">校园博客论坛管理系统</span>
+        <span class="header-sub">校园圈管理系统</span>
       </div>
       <div class="header-meta">
         <span class="auto-refresh" :class="{ active: loading }">
@@ -295,7 +295,7 @@ const statCards = computed(() => [
     fg: '#059669'
   },
   {
-    label: '校友圈动态',
+    label: '动态',
     value: stats.value.circlePostCount || 0,
     icon: IconCircle,
     bg: 'rgba(139, 92, 246, 0.1)',
@@ -341,7 +341,7 @@ const statCards = computed(() => [
 const quickActions = [
   { label: '用户管理', to: '/admin/users', icon: IconUsers },
   { label: '文章管理', to: '/admin/posts', icon: IconPosts },
-  { label: '校友圈', to: '/admin/circle', icon: IconCircle },
+  { label: '校园动态', to: '/admin/circle', icon: IconCircle },
   { label: '标签管理', to: '/admin/tags', icon: IconTag },
   { label: '话题管理', to: '/admin/topics', icon: IconTopic },
   { label: '举报管理', to: '/admin/reports', icon: IconAlert }

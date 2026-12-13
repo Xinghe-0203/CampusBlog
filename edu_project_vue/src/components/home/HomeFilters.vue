@@ -17,23 +17,30 @@ defineEmits<{ update: [value: string] }>()
 <style scoped>
 div {
   display: flex;
-  gap: 3px;
-  background: var(--campus-inset);
-  border-radius: 30px;
-  padding: 4px;
+  gap: 2px;
+  background: var(--journal-tint);
+  border: 1px solid var(--journal-edge);
+  box-shadow: var(--journal-shadow);
+  border-radius: 32px;
+  padding: 3px;
+  backdrop-filter: var(--campus-filter);
+  -webkit-backdrop-filter: var(--campus-filter);
 }
 button {
   font-size: 14px;
-  padding: 7px clamp(10px, 1.6vw, 19px);
-  min-height: 36px;
+  padding: 5px clamp(12px, 2.2vw, 21px);
+  min-height: 34px;
   color: var(--text-secondary);
   border-radius: 22px;
   white-space: nowrap;
 }
+button:hover {
+  color: var(--text-primary);
+}
 button[aria-pressed='true'] {
   background: var(--surface);
   color: var(--text-primary);
-  box-shadow: var(--shadow-xs);
+  box-shadow: 0 1px 4px rgb(25 49 70 / 12%);
   font-weight: 650;
 }
 </style>

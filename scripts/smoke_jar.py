@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise an isolated CampusBlog JAR, including SMTP delivery to a local test mailbox."""
+"""Exercise an isolated campus-circle JAR, including SMTP delivery to a local test mailbox."""
 import argparse
 from contextlib import contextmanager
 from email import policy
@@ -77,7 +77,7 @@ def smoke(jar):
     strong_password = "DemoPass42!" + secrets.token_hex(8)
 
     def http(path, body=None, token=None, method=None, status=200):
-        headers = {"User-Agent": "CampusBlog CI smoke"}
+        headers = {"User-Agent": "campus-circle CI smoke"}
         if token:
             headers["Authorization"] = "Bearer " + token
         if body is not None:
@@ -131,14 +131,14 @@ def smoke(jar):
             try:
                 for _ in range(160):
                     if process.poll() is not None:
-                        raise RuntimeError("CampusBlog stopped before health was ready")
+                        raise RuntimeError("campus-circle stopped before health was ready")
                     try:
                         if json.loads(http("/actuator/health")[0])["status"] == "UP":
                             break
                     except (OSError, AssertionError):
                         time.sleep(0.25)
                 else:
-                    raise RuntimeError("CampusBlog never became healthy")
+                    raise RuntimeError("campus-circle never became healthy")
 
                 html, headers = http("/")
                 assert headers.get_content_type() == "text/html"
@@ -162,7 +162,9 @@ def smoke(jar):
                 api("/auth/register/send-code", {"email": email, "username": username})
                 sent = BytesParser(policy=policy.default).parsebytes(smtp.inbox.get(timeout=12))
                 assert email in sent["To"]
+                assert "校园圈" in str(sent["Subject"]), "wrong registration mail identity"
                 part = sent.get_body(preferencelist=("html", "plain"))
+                assert part and "校园圈" in part.get_content(), "wrong registration email content"
                 code = re.search(r'class="code">([A-Z0-9]{4,10})<', part.get_content())
                 assert code, "mail did not contain a verification code"
                 api("/auth/register/verify", {
@@ -180,12 +182,23 @@ def smoke(jar):
                     "tagNames": ["实验"],
                 }, token)
                 assert api(f"/post/{posted}")["title"] == "校园项目测试笔记"
-                circle = api("/circle/post", {"content": "校园圈子测试"}, token)
+                topic = api("/topic", {"name": "校园实测", "description": "隔离烟雾测试"}, token)
+                circle = api("/circle/post", {"content": "校园圈子测试", "topicIds": [topic]}, token)
                 assert api(f"/circle/post/{circle}")["content"] == "校园圈子测试"
+                found = api(f"/circle/feed/recommend?pageNum=1&pageSize=10&sort=hot&topicId={topic}")
+                assert [row["id"] for row in found] == [circle]
+                assert api(f"/circle/bookmarks/{circle}", token=token, method="PUT") is True
+                assert api(f"/circle/bookmarks/{circle}", token=token, method="PUT") is True
+                assert api(f"/circle/bookmarks/status?postIds={circle}", token=token) == [circle]
+                assert api(f"/circle/bookmarks/status?postIds={circle}", token=admin["token"]) == []
+                assert [item["id"] for item in api("/circle/bookmarks?pageNum=1&pageSize=5", token=token)["records"]] == [circle]
+                http("/api/circle/bookmarks?pageNum=1&pageSize=5", status=401)
+                assert api(f"/circle/bookmarks/{circle}", token=token, method="DELETE") is False
+                assert api(f"/circle/bookmarks/status?postIds={circle}", token=token) == []
                 api("/follow", {"targetUserId": admin_id}, token)
                 api("/message", {"receiverId": admin_id, "content": "事务测试消息"}, token)
                 assert api("/message/received", token=admin["token"])["records"]
-                print("Community flow: local SMTP signup, student login, admin boundary, article, circle, follow, message.")
+                print("Community flow: local SMTP signup, student login, admin boundary, article, circle, topic discovery, private bookmarks, follow, message.")
             except Exception:
                 # Report only the exception. Do not echo the log, email code, JWT, or credentials.
                 raise
@@ -200,6 +213,6 @@ def smoke(jar):
 
 if __name__ == "__main__":
     command = argparse.ArgumentParser(description=__doc__)
-    command.add_argument("jar", type=Path, help="packaged CampusBlog JAR")
+    command.add_argument("jar", type=Path, help="packaged campus-circle JAR")
     options = command.parse_args()
     smoke(options.jar.resolve(strict=True))

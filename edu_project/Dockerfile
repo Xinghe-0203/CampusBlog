@@ -14,10 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && groupadd -g 1001 campus && useradd -u 1001 -g campus -m -s /usr/sbin/nologin campus \
     && mkdir -p /app/data /app/logs /app/uploads && chown -R campus:campus /app
 WORKDIR /app
-COPY --from=build /build/edu_project/target/campus-blog.jar /app/campus-blog.jar
+COPY --from=build /build/edu_project/target/campus-circle.jar /app/campus-circle.jar
 ENV SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8825 DB_TYPE=sqlite DB_URL_SQLITE=jdbc:sqlite:/app/data/campus_blog.db
 USER campus
 EXPOSE 8825
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
     CMD curl --noproxy '*' -fsS --max-time 4 "http://127.0.0.1:${SERVER_PORT}/actuator/health" >/dev/null || exit 1
-ENTRYPOINT ["java", "-jar", "/app/campus-blog.jar"]
+ENTRYPOINT ["java", "-jar", "/app/campus-circle.jar"]

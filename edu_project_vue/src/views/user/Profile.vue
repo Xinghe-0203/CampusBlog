@@ -445,7 +445,7 @@
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
               </div>
-              <p class="empty-title">还没有发布校友圈动态</p>
+              <p class="empty-title">还没有发布动态</p>
               <p class="empty-desc">分享你的校园生活点滴</p>
               <router-link to="/circle" class="btn btn-primary btn-sm">去发布</router-link>
             </div>
@@ -937,7 +937,7 @@ const tabs = computed(() => [
   },
   {
     key: 'circle',
-    label: '校友圈',
+    label: '校园动态',
     icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     count: undefined
   },

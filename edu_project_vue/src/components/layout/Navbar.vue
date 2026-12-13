@@ -13,7 +13,7 @@ const router = useRouter()
 const route = useRoute()
 const links = [
   { to: '/', label: '首页' },
-  { to: '/circle', label: '校友圈' },
+  { to: '/circle', label: '校园动态' },
   { to: '/trending', label: '热搜' }
 ]
 const memberLinks = computed(() => [
@@ -73,18 +73,24 @@ onUnmounted(() => {
 
 <template>
   <nav class="campus-nav" aria-label="主导航">
-    <router-link to="/" class="brand">
-      <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <rect width="32" height="32" rx="10" fill="#245cdb" />
+    <router-link to="/" class="brand" aria-label="校园圈首页">
+      <svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true">
         <path
-          d="M6 10c4-1 7 0 10 2 3-2 6-3 10-2v12c-4-1-7 0-10 2-3-2-6-3-10-2zm10 2v12"
-          stroke="white"
-          stroke-width="1.7"
+          d="M26 14a11 11 0 0 1-13 13l-8 1.5 1.8-7A11 11 0 0 1 18 5"
+          stroke="currentColor"
+          stroke-width="2.8"
+          stroke-linecap="round"
           stroke-linejoin="round"
         />
-        <path d="M21 6v7l2-1.5 2 1.5V6" fill="#ffc67a" />
+        <path
+          d="M14 11 29 3l-6 16-3-6-6-2Z"
+          fill="currentColor"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+        />
       </svg>
-      校园博客
+      <span>校园圈</span>
     </router-link>
     <div class="desktop links">
       <router-link
@@ -266,17 +272,17 @@ onUnmounted(() => {
 }
 .campus-nav {
   position: fixed;
-  inset: 12px 0 auto;
+  inset: 18px 0 auto;
   margin: auto;
-  width: var(--campus-width);
-  min-height: 60px;
-  padding: 8px 14px 8px 20px;
+  width: min(1080px, calc(100% - clamp(28px, 9vw, 108px)));
+  min-height: 64px;
+  padding: 9px 12px 9px 24px;
   z-index: var(--z-fixed);
   gap: clamp(12px, 2.6vw, 38px);
-  background: var(--campus-nav);
-  border: 1px solid var(--campus-border);
-  border-radius: var(--campus-radius);
-  box-shadow: var(--campus-shadow);
+  background: var(--journal-glass);
+  border: 1px solid var(--journal-edge);
+  border-radius: calc(var(--campus-radius) * 1.5);
+  box-shadow: var(--journal-shadow);
   -webkit-backdrop-filter: var(--campus-filter);
   backdrop-filter: var(--campus-filter);
   font-size: 15px;
@@ -284,14 +290,16 @@ onUnmounted(() => {
 }
 .brand {
   gap: 9px;
-  font-size: 18px;
-  font-weight: 720;
+  font-size: 21px;
+  line-height: 1;
+  font-weight: 750;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
 }
 .search {
   flex: 1;
   margin-left: auto;
-  max-width: 310px;
+  max-width: 230px;
 }
 .links a,
 .login,
@@ -301,13 +309,13 @@ onUnmounted(() => {
   padding: 9px 15px;
   border-radius: 22px;
 }
-a.router-link-exact-active:not(.brand),
+.links a.router-link-exact-active,
 .links a.current,
 .links a:hover,
 .icon:hover,
 .account-links a:hover {
-  color: var(--primary);
-  background: var(--primary-light);
+  color: var(--text-primary);
+  background: var(--campus-inset);
 }
 .utilities {
   gap: 6px;
@@ -315,13 +323,14 @@ a.router-link-exact-active:not(.brand),
 .primary {
   border-radius: 22px;
   padding: 9px 19px;
-  background: #235cd7;
-  color: white;
+  background: var(--text-primary);
+  color: var(--surface);
   display: block;
   text-align: center;
 }
 .primary:hover {
-  background: #144dc8;
+  background: var(--primary);
+  color: white;
 }
 .icon {
   position: relative;
@@ -358,7 +367,7 @@ small {
   overscroll-behavior: contain;
   background: var(--campus-nav);
   color: var(--text-primary);
-  border: 1px solid var(--campus-border);
+  border: 1px solid var(--journal-edge);
   box-shadow: var(--campus-shadow);
   border-radius: var(--campus-radius);
   -webkit-backdrop-filter: var(--campus-filter);
@@ -432,16 +441,20 @@ small {
     gap: 2px;
   }
   .campus-nav {
-    padding: 7px 8px 7px 14px;
+    inset: 12px 0 auto;
+    padding: 6px 6px 6px 15px;
     min-height: 56px;
     gap: 4px;
   }
   .brand {
-    font-size: 16px;
+    font-size: 18px;
     gap: 6px;
   }
+  .brand svg {
+    width: 24px;
+  }
   .login {
-    padding-inline: 9px;
+    padding-inline: 8px;
   }
 }
 </style>

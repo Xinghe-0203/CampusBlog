@@ -12,7 +12,7 @@ import java.util.Objects;
 /** 统一列表、原动态、详情与互动入口的可见性。过滤发生在分页之前。 */
 @Component
 @RequiredArgsConstructor
-class CircleVisibility {
+public class CircleVisibility {
     private final FollowService followService;
 
     // 通过关注表的唯一键查询，不在 Java 中加载整个关注列表或拼装 IN 参数。
@@ -31,7 +31,7 @@ class CircleVisibility {
                 && followService.isFollowing(post.getUserId(), viewer);
     }
 
-    LambdaQueryWrapper<CirclePost> visibleTo(Long viewer) {
+    public LambdaQueryWrapper<CirclePost> visibleTo(Long viewer) {
         return new LambdaQueryWrapper<CirclePost>().eq(CirclePost::getStatus, 1)
                 .and(w -> {
                     w.eq(CirclePost::getVisibility, Visibility.PUBLIC.getValue())

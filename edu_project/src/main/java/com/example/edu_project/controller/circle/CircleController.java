@@ -10,6 +10,7 @@ import com.example.edu_project.service.circle.CircleService;
 import com.example.edu_project.utils.SecurityUtils;
 import com.example.edu_project.vo.circle.CircleCommentVO;
 import com.example.edu_project.vo.circle.CircleLikeResultVO;
+import com.example.edu_project.dto.circle.CircleFeedQuery;
 import com.example.edu_project.vo.circle.CirclePostVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -100,17 +101,16 @@ public class CircleController {
         return Result.success(null);
     }
 
-    /**
-     * 获取推荐流
-     */
-    @Operation(summary = "获取推荐流")
+    @Operation(summary = "校园圈推荐流：可按话题和正文过滤，sort=latest 或 hot")
     @GetMapping("/feed/recommend")
     public Result<List<CirclePostVO>> getRecommendFeed(
-            @RequestParam(defaultValue = "1", name = "pageNum") @Min(1) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize) {
-        Long userId = SecurityUtils.getCurrentUserIdOrNull();
-        List<CirclePostVO> feed = circleService.getRecommendFeed(page, pageSize, userId);
-        return Result.success(feed);
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(required = false) Long topicId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "latest") String sort) {
+        var filter = new CircleFeedQuery(pageNum, pageSize, topicId, keyword, sort);
+        return Result.success(circleService.getRecommendFeed(filter, SecurityUtils.getCurrentUserIdOrNull()));
     }
 
     /**

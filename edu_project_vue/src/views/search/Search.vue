@@ -3,7 +3,7 @@
     <!-- Hero search area -->
     <section class="search-hero" :class="{ 'has-results': hasSearched }">
       <h1 class="search-title">搜索</h1>
-      <p class="search-subtitle">发现文章、校友圈、标签和更多内容</p>
+      <p class="search-subtitle">发现文章、动态、标签和更多内容</p>
       <div class="search-input-wrap" @focusin="focused = true" @focusout="focusOut">
         <input
           v-model="searchQuery"
@@ -146,7 +146,7 @@
                     alt=""
                   />
                   <span class="circle-author">{{ item.userNickname || item.userUsername }}</span>
-                  <span v-if="activeFilter === 'all'" class="card-type-label">校友圈</span>
+                  <span v-if="activeFilter === 'all'" class="card-type-label">校园动态</span>
                   <span class="circle-time">{{
                     item.timeAgo || formatRelativeTime(item.createTime)
                   }}</span>

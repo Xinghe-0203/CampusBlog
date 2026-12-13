@@ -4,55 +4,67 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 
-import java.util.Comparator;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Rate limiting interceptor using Caffeine cache for in-memory rate limiting.
- * For production with multiple instances, use Redis + Lua script for distributed rate limiting.
- * Current implementation is per-instance; attackers could bypass by hitting different instances.
- */
+/** 单实例固定窗口。只缓存计数，授权、可见性和响应数据仍由每次请求独立处理。 */
 @Component
 public class RateLimitInterceptor implements HandlerInterceptor {
+    private static final long WINDOW_SECONDS = 60;
+    private record Bucket(String ip, String route, boolean read) {}
 
-    private final Cache<String, AtomicInteger> requestCounts = Caffeine.newBuilder()
-            .expireAfterWrite(1, TimeUnit.MINUTES)
-            .maximumSize(50000)
+    private final Cache<Bucket, AtomicInteger> requestCounts = Caffeine.newBuilder()
+            .expireAfterWrite(WINDOW_SECONDS, TimeUnit.SECONDS)
+            .maximumSize(50_000)
             .build();
+    private final String apiPrefix;
+    private final Map<String, Integer> routes;
+    private final Map<String, Integer> feedReads;
 
-    @Autowired
-    private RateLimitProperties rateLimitProperties;
+    public RateLimitInterceptor(RateLimitProperties properties, @Value("${campus.api-prefix:}") String apiPrefix) {
+        this.apiPrefix = apiPrefix;
+        this.routes = properties.routes();
+        this.feedReads = properties.feedReads();
+    }
 
     @Override
-    public boolean preHandle(HttpServletRequest request, HttpServletResponse response,
-                             Object handler) throws Exception {
-        String path = request.getRequestURI();
-        String ip = getClientIp(request);
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        if ("OPTIONS".equals(request.getMethod())) return true;
+        boolean read = "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        // 优先使用 MVC 已匹配的路由，查询参数、分页和排序不创建新额度。
+        Object matched = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String route = matched == null ? path : matched.toString();
+        if (!route.startsWith(apiPrefix + "/")) return true;
+        route = route.substring(apiPrefix.length());
 
-        var matched = rateLimitProperties.getAllLimits().entrySet().stream()
-                .filter(entry -> entry.getKey().endsWith("/") ? path.startsWith(entry.getKey()) : path.equals(entry.getKey()))
-                .max(Comparator.comparingInt(entry -> entry.getKey().length()));
-        if (matched.isEmpty()) {
-            return true;
+        Integer feedLimit = read ? feedReads.get(route) : null;
+        Integer limit = feedLimit == null ? routes.get(route) : feedLimit;
+        if (limit == null) {
+            int slash = route.indexOf('/', 1);
+            if (slash < 0) return true;
+            limit = routes.get(route.substring(0, slash));
+            if (limit == null) return true;
         }
-        int maxRequests = matched.get().getValue();
 
-        String key = ip + ":" + path;
-        AtomicInteger count = requestCounts.get(key, k -> new AtomicInteger(0));
-        int current = count.incrementAndGet();
+        // 列表使用路由额度；详情、互动等仍按具体资源计数。所有写方法共享同一路径的写额度。
+        Bucket key = new Bucket(getClientIp(request), feedLimit != null ? route : path, read);
+        AtomicInteger count = requestCounts.get(key, ignored -> new AtomicInteger());
+        if (count.incrementAndGet() <= limit) return true;
 
-        if (current > maxRequests) {
-            response.setStatus(429);
-            response.setContentType("application/json;charset=UTF-8");
-            response.getWriter().write("{\"code\":429,\"message\":\"Too many requests, please try again later\"}");
-            return false;
-        }
-        return true;
+        long age = requestCounts.policy().expireAfterWrite().orElseThrow()
+                .ageOf(key, TimeUnit.SECONDS).orElse(WINDOW_SECONDS);
+        response.setStatus(429);
+        response.setHeader("Retry-After", Long.toString(Math.max(1L, WINDOW_SECONDS - age)));
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"code\":429,\"message\":\"请求过于频繁，请稍后再试\"}");
+        return false;
     }
 
     private String getClientIp(HttpServletRequest request) {

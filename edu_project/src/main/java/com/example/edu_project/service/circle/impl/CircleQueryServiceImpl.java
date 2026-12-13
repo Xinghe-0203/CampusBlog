@@ -13,6 +13,7 @@ import com.example.edu_project.mapper.*;
 import com.example.edu_project.service.circle.CircleQueryService;
 import com.example.edu_project.service.content.TopicService;
 import com.example.edu_project.utils.TimeUtils;
+import com.example.edu_project.dto.circle.CircleFeedQuery;
 import com.example.edu_project.vo.circle.CirclePostVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -35,25 +36,42 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
     private final CircleRepostMapper circleRepostMapper;
     private final TopicService topicService;
 
-    private List<CirclePostVO> feed(LambdaQueryWrapper<CirclePost> query, int page, int size,
-                                    Long viewer, boolean pinnedFirst) {
-        query.orderByDesc(pinnedFirst, CirclePost::getIsTop)
-                .orderByDesc(CirclePost::getCreateTime, CirclePost::getId);
+    // 与混合热榜的动态计分一致。这里只使用常量，不将用户参数拼入 SQL。
+    private static final String HOT_ORDER = """
+            ORDER BY is_top DESC,
+                     (COALESCE(view_count,0) + 5.0 * COALESCE(like_count,0)
+                      + 10.0 * COALESCE(comment_count,0) + 8.0 * COALESCE(repost_count,0)) DESC,
+                     create_time DESC, id DESC
+            """;
+
+    private List<CirclePostVO> feed(LambdaQueryWrapper<CirclePost> query, int page, int size, Long viewer) {
         // 列表接口只返回本页记录，跳过无用的 COUNT。
         return convertToVOList(page(new Page<>(page, size, false), query).getRecords(), viewer);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<CirclePostVO> getRecommendFeed(int page, int pageSize, Long currentUserId) {
-        return feed(visibility.visibleTo(currentUserId), page, pageSize, currentUserId, true);
+    public List<CirclePostVO> getRecommendFeed(CircleFeedQuery filter, Long currentUserId) {
+        var query = visibility.visibleTo(currentUserId);
+        if (filter.topicId() != null) filterTopic(query, filter.topicId());
+        if (!filter.keyword().isEmpty()) filterKeyword(query, filter.keyword());
+        if ("hot".equals(filter.sort())) query.last(HOT_ORDER);
+        else query.orderByDesc(CirclePost::getIsTop, CirclePost::getCreateTime, CirclePost::getId);
+        return feed(query, filter.pageNum(), filter.pageSize(), currentUserId);
+    }
+
+    private void filterKeyword(LambdaQueryWrapper<CirclePost> query, String keyword) {
+        String literal = keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        query.apply("content LIKE {0} ESCAPE '!'", "%" + literal + "%");
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<CirclePostVO> getFollowingFeed(int page, int pageSize, Long userId) {
         if (userId == null) return List.of();
-        return feed(visibility.following(userId), page, pageSize, userId, true);
+        return feed(visibility.following(userId)
+                .orderByDesc(CirclePost::getIsTop, CirclePost::getCreateTime, CirclePost::getId),
+                page, pageSize, userId);
     }
 
     @Override
@@ -86,31 +104,29 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
             throw new BusinessException(400, "搜索关键词不能超过200字符");
         }
 
-        return feed(visibility.visibleTo(currentUserId).like(CirclePost::getContent, keyword.trim()),
-                page, pageSize, currentUserId, false);
+        var query = visibility.visibleTo(currentUserId);
+        filterKeyword(query, keyword.trim());
+        return feed(query.orderByDesc(CirclePost::getCreateTime, CirclePost::getId), page, pageSize, currentUserId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<CirclePostVO> getPostsByTopic(Long topicId, int page, int pageSize, Long currentUserId) {
-        Topic topic = topicService.getById(topicId);
-        if (topic == null || topic.getStatus() != 1) {
-            throw new BusinessException(404, "话题不存在");
-        }
+        return getRecommendFeed(new CircleFeedQuery(page, pageSize, topicId, null, "latest"), currentUserId);
+    }
 
+    private void filterTopic(LambdaQueryWrapper<CirclePost> query, Long topicId) {
+        Topic topic = topicService.getById(topicId);
+        if (topic == null || !Objects.equals(topic.getStatus(), 1)) throw new BusinessException(404, "话题不存在");
         String dialect = sessionFactory.getConfiguration().getDatabaseId();
-        LambdaQueryWrapper<CirclePost> query = visibility.visibleTo(currentUserId);
         if ("sqlite".equals(dialect)) {
-            query.apply("EXISTS (SELECT 1 FROM json_each(blog_circle_post.topic_ids) "
-                    + "WHERE CAST(value AS INTEGER) = {0})", topicId);
+            query.apply("EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(topic_ids) THEN topic_ids "
+                    + "ELSE '[]' END) item WHERE item.type = 'integer' AND item.value = {0})", topicId);
         } else if ("mysql".equals(dialect)) {
             query.apply("JSON_CONTAINS(topic_ids, CAST({0} AS JSON))", topicId);
         } else {
-            // H2 的测试表使用文本 JSON，保留完整数字边界，避免 2 匹配 12。
-            query.apply("REPLACE(REPLACE(REPLACE(topic_ids, ' ', ''), '[', ','), ']', ',') LIKE {0}",
-                    "%," + topicId + ",%");
+            query.apply("REGEXP_LIKE(topic_ids, {0})", "(?:\\[|,)\\s*" + topicId + "\\s*(?:,|\\])");
         }
-        return feed(query, page, pageSize, currentUserId, true);
     }
 
     @Override
@@ -124,7 +140,9 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
         return result;
     }
 
-    private List<CirclePostVO> convertToVOList(List<CirclePost> posts, Long currentUserId) {
+    @Override
+    @Transactional(readOnly = true)
+    public List<CirclePostVO> convertToVOList(List<CirclePost> posts, Long currentUserId) {
         if (posts.isEmpty()) {
             return Collections.emptyList();
         }
@@ -173,7 +191,9 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
 
         Map<Long, SysUser> userMap = new HashMap<>();
         if (!userIds.isEmpty()) {
-            sysUserMapper.selectBatchIds(userIds).forEach(user -> userMap.put(user.getId(), user));
+            sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                    .select(SysUser::getId, SysUser::getUsername, SysUser::getNickname, SysUser::getAvatar)
+                    .in(SysUser::getId, userIds)).forEach(user -> userMap.put(user.getId(), user));
         }
 
         Map<Long, String> topicNameMap = new HashMap<>();
@@ -184,7 +204,7 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
                 .collect(Collectors.toSet());
         if (!allTopicIds.isEmpty()) {
             topicService.listByIds(allTopicIds).stream()
-                    .filter(t -> t.getStatus() == PostStatus.PUBLISHED.getValue())
+                    .filter(t -> Objects.equals(t.getStatus(), PostStatus.PUBLISHED.getValue()))
                     .forEach(t -> topicNameMap.put(t.getId(), t.getName()));
         }
 
@@ -198,7 +218,7 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
             vo.setCommentCount(post.getCommentCount());
             vo.setRepostCount(post.getRepostCount());
             vo.setViewCount(post.getViewCount() != null ? post.getViewCount() : 0L);
-            vo.setIsTop(post.getIsTop() == BooleanStatus.ENABLE.getValue());
+            vo.setIsTop(Objects.equals(post.getIsTop(), BooleanStatus.ENABLE.getValue()));
             vo.setIsLiked(finalLikedPostIds.contains(post.getId()));
             vo.setIsReposted(finalRepostedPostIds.contains(post.getId()));
             vo.setVisibility(post.getVisibility());
@@ -262,7 +282,7 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
             List<Long> rawTopicIds = post.getTopicIds();
             if (rawTopicIds != null && !rawTopicIds.isEmpty()) {
                 List<Long> validIds = rawTopicIds.stream()
-                        .filter(topicNameMap::containsKey)
+                        .distinct().filter(topicNameMap::containsKey)
                         .collect(Collectors.toList());
                 vo.setTopicIds(validIds);
                 vo.setTopicNames(validIds.stream()

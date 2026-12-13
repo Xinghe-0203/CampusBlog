@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.entity.Topic;
+import com.example.edu_project.entity.CirclePost;
+import com.example.edu_project.service.circle.impl.CircleVisibility;
+import com.example.edu_project.utils.SecurityUtils;
 import com.example.edu_project.mapper.TopicMapper;
 import com.example.edu_project.service.content.TopicService;
 import com.example.edu_project.utils.HtmlSanitizer;
@@ -25,6 +28,15 @@ public class TopicServiceImpl extends ServiceImpl<TopicMapper, Topic> implements
 
     @Autowired
     private HtmlSanitizer htmlSanitizer;
+
+    @Autowired
+    private CircleVisibility visibility;
+
+    private Page<Topic> discover(Page<Topic> page, Long topicId, String pattern) {
+        var readable = visibility.visibleTo(SecurityUtils.getCurrentUserIdOrNull())
+                .eq(CirclePost::getIsDeleted, 0).isNotNull(CirclePost::getTopicIds);
+        return baseMapper.discover(page, readable, topicId, pattern);
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -60,24 +72,16 @@ public class TopicServiceImpl extends ServiceImpl<TopicMapper, Topic> implements
     @Override
     @Transactional(readOnly = true)
     public Page<Topic> getTopicList(Integer pageNum, Integer pageSize) {
-        Page<Topic> page = new Page<>(pageNum, pageSize);
-        LambdaQueryWrapper<Topic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Topic::getStatus, 1) // 只查询正常状态的话题
-                .orderByDesc(Topic::getTrendingScore) // 按热度排序
-                .orderByDesc(Topic::getCreateTime);
-
-        return this.page(page, wrapper);
+        // 不为总数再次展开所有动态的 JSON，话题本身的可用状态即可确定总数。
+        long total = count(new LambdaQueryWrapper<Topic>().eq(Topic::getStatus, 1));
+        Page<Topic> page = new Page<>(pageNum, pageSize, total, false);
+        return total == 0 ? page : discover(page, null, null);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<Topic> getHotTopics(int limit) {
-        LambdaQueryWrapper<Topic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Topic::getStatus, 1) // 只查询正常状态的话题
-                .orderByDesc(Topic::getTrendingScore) // 按热度排序
-                .last("LIMIT " + limit);
-
-        return this.list(wrapper);
+        return discover(new Page<>(1, limit, false), null, null).getRecords();
     }
 
     @Override
@@ -152,11 +156,9 @@ public class TopicServiceImpl extends ServiceImpl<TopicMapper, Topic> implements
     @Override
     @Transactional(readOnly = true)
     public Topic getTopicById(Long topicId) {
-        Topic topic = this.getById(topicId);
-        if (topic == null || topic.getStatus() != 1) {
-            throw new BusinessException(404, "话题不存在");
-        }
-        return topic;
+        if (topicId == null) throw new BusinessException(404, "话题不存在");
+        return discover(new Page<>(1, 1, false), topicId, null).getRecords().stream()
+                .findFirst().orElseThrow(() -> new BusinessException(404, "话题不存在"));
     }
 
     @Override
@@ -165,11 +167,7 @@ public class TopicServiceImpl extends ServiceImpl<TopicMapper, Topic> implements
         if (keyword == null || keyword.trim().isEmpty()) {
             return Collections.emptyList();
         }
-        LambdaQueryWrapper<Topic> wrapper = new LambdaQueryWrapper<>();
-        wrapper.like(Topic::getName, keyword.trim())
-               .eq(Topic::getStatus, 1)
-               .orderByDesc(Topic::getTrendingScore)
-               .last("LIMIT 20");
-        return this.list(wrapper);
+        String literal = keyword.trim().replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        return discover(new Page<>(1, 20, false), null, "%" + literal + "%").getRecords();
     }
 }

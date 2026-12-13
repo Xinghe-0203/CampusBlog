@@ -1,4 +1,4 @@
-# CampusBlog 前端
+# 校园圈 前端
 
 Vue 3、TypeScript、Pinia、Vite。日常联调从此目录运行 `npm ci`、`npm run dev`，默认访问 `http://localhost:3000`；后端改端口时设置 `VITE_API_TARGET`。构建发布时 Vue 与后端打入同一个 JAR，一般不需要独立部署此目录。
 

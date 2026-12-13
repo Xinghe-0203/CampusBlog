@@ -1,5 +1,5 @@
 -- ============================================================================
--- 校园博客论坛系统 - SQLite 数据库初始化脚本
+-- 校园圈 - SQLite 数据库初始化脚本
 -- ============================================================================
 -- 说明: 此脚本为 SQLite 兼容版本，由 MySQL 主脚本转换而来
 --       SQLite 不支持: ENGINE, CHARSET, COMMENT, AUTO_INCREMENT, ON UPDATE CURRENT_TIMESTAMP
@@ -498,3 +498,16 @@ CREATE INDEX IF NOT EXISTS idx_post_tag_tag_id ON blog_post_tag (tag_id, post_id
 CREATE INDEX IF NOT EXISTS idx_user_create_time ON sys_user (create_time);
 
 -- First admin is provisioned by DataInitializer, not by SQL.
+
+-- 校园圈私人收藏；只保存所有者与动态 ID，不复制内容。
+CREATE TABLE IF NOT EXISTS blog_circle_bookmark (
+    bookmark_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    post_id INTEGER NOT NULL,
+    saved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (owner_id, post_id),
+    FOREIGN KEY (owner_id) REFERENCES sys_user (id) ON DELETE CASCADE,
+    FOREIGN KEY (post_id) REFERENCES blog_circle_post (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_circle_bookmark_owner_order ON blog_circle_bookmark (owner_id, bookmark_id);
+CREATE INDEX IF NOT EXISTS idx_circle_bookmark_post ON blog_circle_bookmark (post_id);

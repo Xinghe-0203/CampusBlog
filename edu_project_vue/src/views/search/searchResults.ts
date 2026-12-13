@@ -9,7 +9,7 @@ import type { CirclePost, Post, User, Tag, Topic } from '@/types'
 export const filters = [
   { label: '全部', value: 'all' },
   { label: '文章', value: 'posts' },
-  { label: '校友圈', value: 'circles' },
+  { label: '校园动态', value: 'circles' },
   { label: '标签', value: 'tags' },
   { label: '话题', value: 'topics' },
   { label: '用户', value: 'users' }

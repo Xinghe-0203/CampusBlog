@@ -1,6 +1,10 @@
 package com.example.edu_project.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Constants;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.edu_project.entity.CirclePost;
 import com.example.edu_project.entity.Topic;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -11,6 +15,9 @@ import org.apache.ibatis.annotations.Param;
  */
 @Mapper
 public interface TopicMapper extends BaseMapper<Topic> {
+
+    Page<Topic> discover(Page<Topic> page, @Param(Constants.WRAPPER) LambdaQueryWrapper<CirclePost> visibility,
+                         @Param("topicId") Long topicId, @Param("pattern") String pattern);
 
     int incrementPostCount(@Param("topicId") Long topicId);
 

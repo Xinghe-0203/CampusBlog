@@ -80,8 +80,8 @@ export interface AdminPostListParams extends PaginationParams {
 
 /** 举报处理请求 */
 export interface HandleReportRequest {
-  status: 'approved' | 'rejected'
-  handleResult: string
+  status: 1 | 2
+  handlerResult?: string
 }
 
 /** 用户状态处理请求 */

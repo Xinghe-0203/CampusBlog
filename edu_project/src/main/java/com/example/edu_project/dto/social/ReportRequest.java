@@ -14,9 +14,9 @@ import lombok.Data;
 @Schema(description = "举报请求")
 public class ReportRequest {
 
-    @Schema(description = "举报目标类型：post=文章, comment=评论, user=用户", requiredMode = RequiredMode.REQUIRED)
+    @Schema(description = "举报目标类型：post=文章, circle_post=动态, comment=评论, user=用户", requiredMode = RequiredMode.REQUIRED)
     @NotBlank(message = "举报目标类型不能为空")
-    @jakarta.validation.constraints.Pattern(regexp = "^(post|comment|user)$", message = "举报目标类型必须是 post、comment 或 user")
+    @jakarta.validation.constraints.Pattern(regexp = "^(post|circle_post|comment|user)$", message = "举报目标类型必须是 post、circle_post、comment 或 user")
     private String targetType;
 
     @Schema(description = "举报目标ID", requiredMode = RequiredMode.REQUIRED)
@@ -25,6 +25,6 @@ public class ReportRequest {
 
     @Schema(description = "举报原因", requiredMode = RequiredMode.REQUIRED)
     @NotBlank(message = "举报原因不能为空")
-    @Size(max = 1000, message = "举报原因不能超过1000字符")
+    @Size(max = 500, message = "举报原因不能超过500字符")
     private String reason;
 }

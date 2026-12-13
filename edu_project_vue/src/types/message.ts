@@ -3,7 +3,7 @@
  */
 
 import type { ID } from './common'
-import type { User } from './user'
+import type { User, UserVO } from './user'
 
 /** 通知类型 */
 export type NotificationType = 'like' | 'comment' | 'follow' | 'collect' | 'system' | 'mention'
@@ -54,14 +54,16 @@ export type ReportTargetType = 'post' | 'comment' | 'user' | 'circle_post'
 /** 举报信息 */
 export interface Report {
   id: number
-  reporterId: number
+  reporter?: UserVO
+  reportedUser?: UserVO
   targetId: ID
   targetType: ReportTargetType
   reason: string
-  status: 'pending' | 'approved' | 'rejected'
-  handleResult?: string
-  createdAt: string
-  handledAt?: string
+  status: 0 | 1 | 2
+  handler?: UserVO
+  handlerResult?: string
+  createTime: string
+  handleTime?: string
 }
 
 /** 创建举报请求 */
@@ -69,5 +71,4 @@ export interface CreateReportRequest {
   targetId: ID
   targetType: ReportTargetType
   reason: string
-  description?: string
 }

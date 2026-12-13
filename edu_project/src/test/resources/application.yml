@@ -4,7 +4,7 @@
 
 spring:
   application:
-    name: campus-blog-forum-test
+    name: campus-circle-test
 
   # 使用H2内存数据库进行测试
   datasource:

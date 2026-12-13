@@ -29,15 +29,15 @@
           </svg>
         </div>
         <div class="brand-text">
-          <span class="brand-name">Campus Blog</span>
-          <span class="brand-tagline">校园博客社区</span>
+          <span class="brand-name">校园圈</span>
+          <span class="brand-tagline" lang="en">Campus Circle</span>
         </div>
       </div>
 
       <!-- Header -->
       <div class="auth-header">
         <h1>创建账号</h1>
-        <p>注册成为校园博客社区的一员</p>
+        <p>注册成为校园圈的一员</p>
       </div>
 
       <!-- Form -->

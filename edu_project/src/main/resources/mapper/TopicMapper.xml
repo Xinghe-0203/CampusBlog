@@ -2,6 +2,46 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.example.edu_project.mapper.TopicMapper">
 
+    <!-- 展开本次访问者可读动态的真实话题，再计数；同一动态关联重复 ID 也只计一条。
+         ew 仅由 CircleVisibility 构造。MyBatis-Plus 自定义 SQL 需要显式过滤逻辑删除。 -->
+    <sql id="readableTopicCounts">
+        SELECT link.topic_id, COUNT(DISTINCT link.post_id) AS total FROM (
+            SELECT blog_circle_post.id AS post_id,
+            <choose>
+                <when test="_databaseId == 'sqlite'"> j.value AS topic_id </when>
+                <otherwise> j.topic_id </otherwise>
+            </choose>
+            FROM blog_circle_post
+            <choose>
+                <when test="_databaseId == 'mysql'">
+                    CROSS JOIN JSON_TABLE(COALESCE(blog_circle_post.topic_ids, JSON_ARRAY()), '$[*]' COLUMNS (topic_id BIGINT PATH '$')) j
+                </when>
+                <when test="_databaseId == 'sqlite'">
+                    CROSS JOIN json_each(CASE WHEN json_valid(blog_circle_post.topic_ids) THEN blog_circle_post.topic_ids ELSE '[]' END) j
+                </when>
+                <otherwise>
+                    JOIN (SELECT id AS topic_id FROM blog_topic) j ON
+                        REGEXP_LIKE(blog_circle_post.topic_ids, CONCAT('(^|[^0-9])', j.topic_id, '([^0-9]|$)'))
+                </otherwise>
+            </choose>
+            ${ew.customSqlSegment}
+            <if test="_databaseId == 'sqlite'"> AND j.type = 'integer' </if>
+        ) link
+        <if test="topicId != null"> WHERE link.topic_id = #{topicId} </if>
+        GROUP BY link.topic_id
+    </sql>
+
+    <select id="discover" resultType="com.example.edu_project.entity.Topic">
+        SELECT t.id, t.name, t.description, t.status, t.create_time,
+               COALESCE(counts.total,0) AS post_count, COALESCE(counts.total,0) AS trending_score
+        FROM blog_topic t
+        LEFT JOIN (<include refid="readableTopicCounts"/>) counts ON t.id = counts.topic_id
+        WHERE t.is_deleted = 0 AND t.status = 1
+        <if test="topicId != null"> AND t.id = #{topicId} </if>
+        <if test="pattern != null"> AND t.name LIKE #{pattern} ESCAPE '!' </if>
+        ORDER BY COALESCE(counts.total,0) DESC, t.create_time DESC, t.id DESC
+    </select>
+
     <!-- 原子性增加动态数 -->
     <update id="incrementPostCount">
         UPDATE blog_topic SET post_count = post_count + 1, trending_score = trending_score + 1 WHERE id = #{topicId}

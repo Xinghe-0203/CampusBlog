@@ -9,7 +9,7 @@ export const reportApi = {
   /**
    * 提交举报
    */
-  createReport(data: CreateReportRequest): Promise<ApiResponse<Report>> {
+  createReport(data: CreateReportRequest): Promise<ApiResponse<number>> {
     return api.post('/report', data)
   },
 

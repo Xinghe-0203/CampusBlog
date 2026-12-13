@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.service.IService;
 import com.example.edu_project.entity.CirclePost;
 import com.example.edu_project.vo.circle.CircleCommentVO;
 import com.example.edu_project.vo.circle.CircleLikeResultVO;
+import com.example.edu_project.dto.circle.CircleFeedQuery;
 import com.example.edu_project.vo.circle.CirclePostVO;
 
 import java.util.List;
@@ -45,7 +46,11 @@ public interface CircleService extends IService<CirclePost> {
      * @param currentUserId 当前用户ID（可为空）
      * @return 动态列表
      */
-    List<CirclePostVO> getRecommendFeed(int page, int pageSize, Long currentUserId);
+    default List<CirclePostVO> getRecommendFeed(int page, int pageSize, Long currentUserId) {
+        return getRecommendFeed(new CircleFeedQuery(page, pageSize, null, null, "latest"), currentUserId);
+    }
+
+    List<CirclePostVO> getRecommendFeed(CircleFeedQuery filter, Long currentUserId);
 
     /**
      * 获取关注流

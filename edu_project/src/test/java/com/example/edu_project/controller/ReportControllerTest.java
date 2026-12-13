@@ -86,4 +86,32 @@ class ReportControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
     }
+
+    @Test
+    void circlePostIsASeparateWireType() throws Exception {
+        setUpSecurityContext(1L);
+        when(reportService.createReport(argThat(req -> "circle_post".equals(req.getTargetType())
+                && Long.valueOf(10).equals(req.getTargetId())), eq(1L))).thenReturn(107L);
+        mockMvc.perform(post("/report").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"targetType":"circle_post","targetId":10,"reason":"违规动态"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(107));
+    }
+
+    @Test
+    void rejectUnknownTypeAndOversizeReasonBeforeStorage() throws Exception {
+        setUpSecurityContext(1L);
+        mockMvc.perform(post("/report").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"targetType":"circle","targetId":10,"reason":"违规动态"}
+                                """))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/report").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"targetType":"circle_post","targetId":10,"reason":"%s"}
+                                """.formatted("a".repeat(501))))
+                .andExpect(status().isBadRequest());
+    }
 }

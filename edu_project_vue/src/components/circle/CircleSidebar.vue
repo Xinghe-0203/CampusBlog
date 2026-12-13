@@ -28,8 +28,7 @@ const refreshPosts = async () => {
   hotPostsLoading.value = true
   try {
     const res = await circleApi.getRecommendFeed({ pageNum: 1, pageSize: 5 })
-    const list = Array.isArray(res.data) ? res.data : res.data?.records || []
-    hotPosts.value = list.slice(0, 5)
+    hotPosts.value = res.data.slice(0, 5)
   } catch {
     /* ignore */
   } finally {

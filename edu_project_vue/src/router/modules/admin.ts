@@ -32,7 +32,7 @@ const adminRoutes: RouteRecordRaw[] = [
         path: 'circle',
         name: 'AdminCircle',
         component: lazyLoad(() => import('@/views/admin/CircleManagement.vue')),
-        meta: { title: '校友圈管理' }
+        meta: { title: '校园动态管理' }
       },
       {
         path: 'tags',

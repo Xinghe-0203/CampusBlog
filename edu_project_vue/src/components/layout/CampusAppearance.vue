@@ -11,7 +11,7 @@ const modes = [
   { key: 'system', label: '跟随系统' }
 ] as const
 const sliders = [
-  { key: 'radius', label: '卡片圆角', min: 8, max: 36 },
+  { key: 'radius', label: '界面圆角', min: 8, max: 36 },
   { key: 'blur', label: '导航模糊', min: 8, max: 36 },
   { key: 'fontSize', label: '正文字号', min: 15, max: 24 }
 ] as const
@@ -55,7 +55,7 @@ function resetAppearance() {
       <output>{{ appearance[s.key] }} px</output>
     </label>
     <label
-      >首页插画
+      >文章封面
       <input
         type="checkbox"
         :checked="appearance.showCover"

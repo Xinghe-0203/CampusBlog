@@ -47,7 +47,6 @@ export function setupGuards(router: Router) {
   })
 
   router.afterEach((to, _from, failure) => {
-    if (!failure)
-      document.title = to.meta.title ? String(to.meta.title) + ' - 校园博客' : '校园博客'
+    if (!failure) document.title = to.meta.title ? String(to.meta.title) + ' - 校园圈' : '校园圈'
   })
 }

@@ -1,6 +1,13 @@
 package com.example.edu_project.service.impl;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.example.edu_project.entity.BlogFollow;
+import com.example.edu_project.entity.BlogNotification;
+import com.example.edu_project.entity.CirclePost;
+import com.example.edu_project.mapper.BlogFollowMapper;
+import com.example.edu_project.mapper.BlogNotificationMapper;
+import com.example.edu_project.mapper.CirclePostMapper;
 import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.dto.social.HandleReportRequest;
 import com.example.edu_project.dto.social.ReportRequest;
@@ -13,6 +20,7 @@ import com.example.edu_project.mapper.SysUserMapper;
 import com.example.edu_project.service.social.ReportService;
 import com.example.edu_project.utils.UserContext;
 import com.example.edu_project.vo.social.ReportVO;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,6 +54,10 @@ class ReportServiceImplTest {
 
     @Autowired
     private SysUserMapper sysUserMapper;
+
+    @Autowired private CirclePostMapper circlePosts;
+    @Autowired private BlogFollowMapper follows;
+    @Autowired private BlogNotificationMapper notifications;
 
     private SysUser reporter;
     private SysUser postAuthor;
@@ -86,6 +98,11 @@ class ReportServiceImplTest {
         testPost.setContent("测试内容");
         testPost.setStatus(1);
         blogPostMapper.insert(testPost);
+    }
+
+    @AfterEach
+    void clearIdentity() {
+        SecurityContextHolder.clearContext();
     }
 
     private void setUpAdminContext() {
@@ -259,5 +276,158 @@ class ReportServiceImplTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> reportService.handleReport(99999L, handleReq, admin.getId()));
         assertEquals(404, ex.getCode());
+    }
+
+    // 故意让两张表使用同一个主键。作者也不同，防止串到文章作者。
+    private CirclePost circle(int visibility) {
+        CirclePost circle = new CirclePost();
+        circle.setId(testPost.getId());
+        circle.setContent("动态正文");
+        circle.setUserId(postAuthor.getId());
+        circle.setStatus(1);
+        circle.setVisibility(visibility);
+        circlePosts.insert(circle);
+        testPost.setUserId(admin.getId());
+        blogPostMapper.updateById(testPost);
+        return circle;
+    }
+
+    private ReportRequest circleRequest() {
+        return createReportRequest("circle_post", testPost.getId(), "动态违规");
+    }
+
+    private HandleReportRequest decision(int status) {
+        HandleReportRequest request = new HandleReportRequest();
+        request.setStatus(status);
+        request.setHandlerResult("审核反馈");
+        return request;
+    }
+
+    @Test
+    void sameIdTargetsAreIndependentAndOnlyResolvedDynamicIsRemoved() {
+        CirclePost circle = circle(0);
+        Long id = reportService.createReport(circleRequest(), reporter.getId());
+        Long articleId = reportService.createReport(
+                createReportRequest("post", testPost.getId(), "文章违规"), reporter.getId());
+        assertEquals(postAuthor.getId(), blogReportMapper.selectById(id).getReportedUserId());
+        assertEquals(admin.getId(), blogReportMapper.selectById(articleId).getReportedUserId());
+        assertEquals(0L, circlePosts.selectById(circle.getId()).getViewCount());
+        assertEquals(2, reportService.getMyReports(1, 10, reporter.getId()).getTotal());
+
+        setUpAdminContext();
+        assertEquals("circle_post", reportService.getReportDetail(id).getTargetType());
+        reportService.handleReport(id, decision(2), admin.getId());
+        assertNull(circlePosts.selectById(circle.getId()));
+        assertNotNull(blogPostMapper.selectById(testPost.getId()));
+        assertEquals(0, blogReportMapper.selectById(articleId).getStatus());
+        assertEquals(2, blogReportMapper.selectById(id).getStatus());
+        assertEquals(1, sysUserMapper.selectById(postAuthor.getId()).getStatus());
+
+        var messages = notifications.selectList(new LambdaQueryWrapper<BlogNotification>()
+                .eq(BlogNotification::getType, "REPORT")
+                .eq(BlogNotification::getTargetType, "circle_post")
+                .eq(BlogNotification::getTargetId, circle.getId()));
+        assertEquals(2, messages.size());
+        assertTrue(messages.stream().anyMatch(n -> reporter.getId().equals(n.getToUserId())
+                && n.getContent().contains("审核反馈")));
+        assertTrue(messages.stream().anyMatch(n -> postAuthor.getId().equals(n.getToUserId())
+                && n.getContent().contains("动态") && !n.getContent().contains("审核反馈")));
+    }
+
+    @Test
+    void noDynamicDoesNotFallBackToAnArticle() {
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> reportService.createReport(circleRequest(), reporter.getId())).getCode());
+        assertNotNull(blogPostMapper.selectById(testPost.getId()));
+    }
+
+    @Test
+    void followersOnlyRequiresALiveRelationship() {
+        circle(1);
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> reportService.createReport(circleRequest(), reporter.getId())).getCode());
+        BlogFollow follow = new BlogFollow();
+        follow.setFollowerId(reporter.getId());
+        follow.setFollowingId(postAuthor.getId());
+        follows.insert(follow);
+        assertNotNull(reportService.createReport(circleRequest(), reporter.getId()));
+        assertEquals(400, assertThrows(BusinessException.class,
+                () -> reportService.createReport(circleRequest(), reporter.getId())).getCode());
+    }
+
+    @Test
+    void privateHiddenDeletedAndOwnDynamicAreNotReportable() {
+        CirclePost post = circle(2);
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> reportService.createReport(circleRequest(), reporter.getId())).getCode());
+        assertEquals(400, assertThrows(BusinessException.class,
+                () -> reportService.createReport(circleRequest(), postAuthor.getId())).getCode());
+        post.setStatus(0);
+        circlePosts.updateById(post);
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> reportService.createReport(circleRequest(), reporter.getId())).getCode());
+        circlePosts.deleteById(post.getId());
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> reportService.createReport(circleRequest(), reporter.getId())).getCode());
+        assertEquals(0, reportService.getMyReports(1, 10, reporter.getId()).getTotal());
+    }
+
+    @Test
+    void rejectKeepsTheDynamicIntactAndCanBeSubmittedAgain() {
+        CirclePost post = circle(0);
+        Long id = reportService.createReport(circleRequest(), reporter.getId());
+        setUpAdminContext();
+        reportService.handleReport(id, decision(1), admin.getId());
+        assertNotNull(circlePosts.selectById(post.getId()));
+        SecurityContextHolder.clearContext();
+        assertNotEquals(id, reportService.createReport(circleRequest(), reporter.getId()));
+    }
+
+    @Test
+    void onlyTheActingAdminCanResolveAReport() {
+        CirclePost post = circle(0);
+        Long id = reportService.createReport(circleRequest(), reporter.getId());
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new UserContext(reporter.getId(), "user"), null, Collections.emptyList()));
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> reportService.handleReport(id, decision(2), reporter.getId())).getCode());
+        setUpAdminContext();
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> reportService.handleReport(id, decision(2), reporter.getId())).getCode());
+        assertNotNull(circlePosts.selectById(post.getId()));
+        assertEquals(0, blogReportMapper.selectById(id).getStatus());
+    }
+
+    @Test
+    void staleDynamicCanOnlyBeDismissed() {
+        CirclePost post = circle(0);
+        Long id = reportService.createReport(circleRequest(), reporter.getId());
+        circlePosts.deleteById(post.getId());
+        setUpAdminContext();
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> reportService.handleReport(id, decision(2), admin.getId())).getCode());
+        assertEquals(0, blogReportMapper.selectById(id).getStatus());
+        reportService.handleReport(id, decision(1), admin.getId());
+        assertEquals(1, blogReportMapper.selectById(id).getStatus());
+        assertNotNull(blogPostMapper.selectById(testPost.getId()));
+    }
+
+    @Test
+    void verifyingAnArticleCannotDeleteTheDynamic() {
+        CirclePost dynamic = circle(0);
+        Long id = reportService.createReport(createReportRequest("post", testPost.getId(), "违规"), reporter.getId());
+        setUpAdminContext();
+        reportService.handleReport(id, decision(2), admin.getId());
+        assertNotNull(circlePosts.selectById(dynamic.getId()));
+        assertNull(blogPostMapper.selectById(testPost.getId()));
+    }
+
+    @Test
+    void accountReportsCannotBypassAdminAccountProtection() {
+        Long id = reportService.createReport(createReportRequest("user", admin.getId(), "违规"), reporter.getId());
+        setUpAdminContext();
+        assertThrows(BusinessException.class, () -> reportService.handleReport(id, decision(2), admin.getId()));
+        assertEquals(1, sysUserMapper.selectById(admin.getId()).getStatus());
+        assertEquals(0, blogReportMapper.selectById(id).getStatus());
     }
 }

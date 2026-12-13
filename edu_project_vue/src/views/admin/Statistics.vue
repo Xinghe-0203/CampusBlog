@@ -259,7 +259,7 @@
           </div>
 
           <div class="glass chart-card">
-            <h3 class="chart-title">校友圈数据</h3>
+            <h3 class="chart-title">校园动态数据</h3>
             <div class="circle-stats">
               <div class="circle-stat-item">
                 <div class="circle-stat-value">{{ stats.circleStats?.totalPosts || 0 }}</div>

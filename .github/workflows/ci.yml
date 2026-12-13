@@ -1,4 +1,4 @@
-name: CampusBlog checks
+name: 校园圈 CI
 on:
   pull_request:
   workflow_dispatch:
@@ -81,7 +81,7 @@ jobs:
           npm run test:run
           npm run build
       - run: mvn -B -ntp -f edu_project/pom.xml package -DskipTests -Dskip.frontend=true
-      - run: python3 -B scripts/smoke_jar.py edu_project/target/campus-blog.jar
+      - run: python3 -B scripts/smoke_jar.py edu_project/target/campus-circle.jar
       - name: Validate Compose and build the all-in-one image from source
         run: |
           cp edu_project/.env.example edu_project/.env

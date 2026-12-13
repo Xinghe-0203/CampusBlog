@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.edu_project.controller.content.TopicController;
 import com.example.edu_project.entity.Topic;
-import com.example.edu_project.mapper.CirclePostMapper;
 import com.example.edu_project.service.circle.CircleService;
 import com.example.edu_project.service.content.TopicService;
 import com.example.edu_project.service.post.PostQueryService;
@@ -23,7 +22,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
@@ -47,9 +45,6 @@ class TopicControllerTest {
     private CircleService circleService;
 
     @MockBean
-    private CirclePostMapper circlePostMapper;
-
-    @MockBean
     private PostQueryService postQueryService;
 
     @MockBean
@@ -71,7 +66,8 @@ class TopicControllerTest {
         t.setId(id);
         t.setName(name);
         t.setDescription("描述");
-        t.setTrendingScore(10);
+        t.setTrendingScore(5);
+        t.setPostCount(5);
         t.setStatus(1);
         return t;
     }
@@ -104,7 +100,6 @@ class TopicControllerTest {
     void getTopicList_Success() throws Exception {
         Page<Topic> page = new Page<>(1, 20, 0);
         when(topicService.getTopicList(anyInt(), anyInt())).thenReturn(page);
-        when(circlePostMapper.countByTopicIds(anyList())).thenReturn(Collections.emptyMap());
 
         mockMvc.perform(get("/topic/list"))
                 .andExpect(status().isOk())
@@ -115,7 +110,6 @@ class TopicControllerTest {
     @DisplayName("获取热门话题")
     void getHotTopics_Success() throws Exception {
         when(topicService.getHotTopics(10)).thenReturn(List.of(createTopic(1L, "Java")));
-        when(circlePostMapper.countByTopicIds(anyList())).thenReturn(Map.of(1L, 5L));
 
         mockMvc.perform(get("/topic/hot"))
                 .andExpect(status().isOk())
@@ -126,12 +120,12 @@ class TopicControllerTest {
     @DisplayName("获取话题详情")
     void getTopicById_Success() throws Exception {
         when(topicService.getTopicById(1L)).thenReturn(createTopic(1L, "Java"));
-        when(circlePostMapper.countByTopicId(1L)).thenReturn(5L);
 
         mockMvc.perform(get("/topic/1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.name").value("Java"));
+                .andExpect(jsonPath("$.data.name").value("Java"))
+                .andExpect(jsonPath("$.data.postCount").value(5));
     }
 
     @Test
@@ -147,7 +141,6 @@ class TopicControllerTest {
     @DisplayName("搜索话题")
     void searchTopics_Success() throws Exception {
         when(topicService.searchTopics("Java")).thenReturn(List.of(createTopic(1L, "Java")));
-        when(circlePostMapper.countByTopicIds(anyList())).thenReturn(Map.of(1L, 5L));
 
         mockMvc.perform(get("/topic/search").param("keyword", "Java"))
                 .andExpect(status().isOk())

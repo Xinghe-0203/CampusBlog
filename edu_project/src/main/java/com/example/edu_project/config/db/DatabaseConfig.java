@@ -67,7 +67,7 @@ public class DatabaseConfig {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(sqliteUrl);
         config.setDriverClassName("org.sqlite.JDBC");
-        config.setPoolName("CampusBlogSQLitePool");
+        config.setPoolName("CampusCircleSQLitePool");
 
         // SQLite 单文件数据库不适合高并发连接池
         config.setMaximumPoolSize(1);
@@ -108,7 +108,7 @@ public class DatabaseConfig {
         config.setDriverClassName("com.mysql.cj.jdbc.Driver");
         config.setUsername(dbUsername);
         config.setPassword(dbPassword);
-        config.setPoolName("CampusBlogHikariCP");
+        config.setPoolName("CampusCircleHikariCP");
         config.setMinimumIdle(5);
         config.setMaximumPoolSize(20);
         config.setIdleTimeout(30000);

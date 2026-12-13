@@ -784,7 +784,7 @@ onMounted(() => {
     router.push('/login')
     return
   }
-  document.title = (isEdit.value ? '编辑动态' : '发布动态') + ' - 校友圈'
+  document.title = (isEdit.value ? '编辑动态' : '发布动态') + ' - 校园圈'
   if (isEdit.value) {
     loadEditPost()
   }

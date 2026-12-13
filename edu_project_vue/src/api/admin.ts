@@ -49,6 +49,7 @@ export const adminApi = {
    * 获取待处理举报
    */
   getPendingReports(params: {
+    status?: Report['status']
     pageNum?: number
     pageSize?: number
   }): Promise<PaginatedResponse<Report>> {

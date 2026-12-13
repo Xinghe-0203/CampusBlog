@@ -129,7 +129,9 @@
             <div class="report-body">
               <div class="report-row">
                 <span class="report-label">举报类型</span>
-                <span class="report-value">{{ report.targetType }}</span>
+                <span class="report-value">{{
+                  reportTargetLabels[report.targetType] || '未知类型'
+                }}</span>
               </div>
               <div class="report-row">
                 <span class="report-label">举报原因</span>
@@ -137,7 +139,7 @@
               </div>
               <div class="report-row">
                 <span class="report-label">举报人</span>
-                <span class="report-value">{{ report.reporterName }}</span>
+                <span class="report-value">{{ accountName(report.reporter) }}</span>
               </div>
               <div class="report-row">
                 <span class="report-label">目标ID</span>
@@ -150,7 +152,11 @@
             </div>
 
             <div class="report-actions" v-if="report.status === 0">
-              <button class="btn btn-sm btn-success-outline" @click="handleReport(report, 2)">
+              <button
+                class="btn btn-sm btn-success-outline"
+                :disabled="handling"
+                @click="handleReport(report, 2)"
+              >
                 <svg
                   width="14"
                   height="14"
@@ -164,7 +170,11 @@
                 </svg>
                 核实
               </button>
-              <button class="btn btn-sm btn-danger-outline" @click="handleReport(report, 1)">
+              <button
+                class="btn btn-sm btn-danger-outline"
+                :disabled="handling"
+                @click="handleReport(report, 1)"
+              >
                 <svg
                   width="14"
                   height="14"
@@ -281,23 +291,33 @@
           <template v-else-if="detailData">
             <div class="detail-row">
               <span class="detail-label">举报类型</span>
-              <span class="detail-value">{{ detailData.targetType }}</span>
+              <span class="detail-value">{{
+                reportTargetLabels[detailData.targetType] || '未知类型'
+              }}</span>
             </div>
             <div class="detail-row">
               <span class="detail-label">举报原因</span>
               <span class="detail-value">{{ detailData.reason }}</span>
             </div>
             <div class="detail-row">
-              <span class="detail-label">详细说明</span>
-              <span class="detail-value">{{ detailData.description || '无' }}</span>
+              <span class="detail-label">被举报人</span>
+              <span class="detail-value">{{ accountName(detailData.reportedUser) }}</span>
             </div>
             <div class="detail-row">
               <span class="detail-label">举报人</span>
-              <span class="detail-value">{{ detailData.reporterName }}</span>
+              <span class="detail-value">{{ accountName(detailData.reporter) }}</span>
             </div>
             <div class="detail-row">
               <span class="detail-label">被举报内容ID</span>
-              <span class="detail-value mono">{{ detailData.targetId }}</span>
+              <router-link
+                v-if="detailData.targetType === 'circle_post'"
+                :to="'/circle/' + detailData.targetId"
+                class="detail-value"
+                target="_blank"
+                rel="noopener"
+                >查看动态 #{{ detailData.targetId }} ↗</router-link
+              >
+              <span v-else class="detail-value mono">{{ detailData.targetId }}</span>
             </div>
             <div class="detail-row">
               <span class="detail-label">状态</span>
@@ -311,6 +331,18 @@
             <div class="detail-row">
               <span class="detail-label">举报时间</span>
               <span class="detail-value time">{{ formatDate(detailData.createTime) }}</span>
+            </div>
+            <div v-if="detailData.handler" class="detail-row">
+              <span class="detail-label">处理人</span>
+              <span class="detail-value">{{ accountName(detailData.handler) }}</span>
+            </div>
+            <div v-if="detailData.handlerResult" class="detail-row">
+              <span class="detail-label">处理说明</span>
+              <span class="detail-value">{{ detailData.handlerResult }}</span>
+            </div>
+            <div v-if="detailData.handleTime" class="detail-row">
+              <span class="detail-label">处理时间</span>
+              <span class="detail-value time">{{ formatDate(detailData.handleTime) }}</span>
             </div>
           </template>
         </div>
@@ -326,6 +358,8 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
 import { adminApi } from '../../api/admin'
+import type { Report } from '@/types'
+import { reportTargetLabels } from '../common/reportTarget'
 import { formatDate } from '../../utils'
 import { useLogger } from '../../utils/logger'
 import { toast } from '../../utils/toast'
@@ -334,20 +368,26 @@ import { useConfirm } from '../../composables/useConfirm'
 const logger = useLogger('AdminReports')
 const { confirm, ConfirmDialog } = useConfirm()
 
-const reports = ref<any[]>([])
+const accountName = (account: Report['reporter']) =>
+  account?.nickname || account?.username || '未知用户'
+const reports = ref<Report[]>([])
+const handling = ref(false)
+let listRequest = 0
+let detailRequest = 0
 const activeTab = ref('pending')
 const currentPage = ref(1)
 const totalPages = ref(1)
 const pendingCount = ref(0)
 const detailDialog = ref(false)
-const detailData = ref<any | null>(null)
+const detailData = ref<Report | null>(null)
 const detailLoading = ref(false)
 const loading = ref(true)
 const error = ref('')
 
-const statusMap: Record<string, number> = { pending: 0, verified: 2, rejected: 1 }
+const statusMap: Record<string, Report['status']> = { pending: 0, verified: 2, rejected: 1 }
 
 const fetchReports = async () => {
+  const request = ++listRequest
   loading.value = true
   error.value = ''
   try {
@@ -355,9 +395,10 @@ const fetchReports = async () => {
     const response = await adminApi.getPendingReports({
       pageNum: currentPage.value,
       pageSize: 20,
-      status: status !== undefined ? status : undefined
-    } as any)
-    let records = response.data?.records || []
+      status
+    })
+    if (request !== listRequest) return
+    const records = response.data?.records || []
     // 后端已按 status 筛选，此处无需再过滤
     reports.value = records
     totalPages.value = response.data?.pages || 1
@@ -365,22 +406,23 @@ const fetchReports = async () => {
       pendingCount.value = response.data?.total || records.length
     }
   } catch (err: any) {
+    if (request !== listRequest) return
     logger.error('Failed to fetch reports', { error: err.message })
     error.value = '加载失败，请重试'
     reports.value = []
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
-const getPriorityClass = (report: any) => {
+const getPriorityClass = (report: Report) => {
   const reason = (report.reason || '').toLowerCase()
   if (reason.includes('违法') || reason.includes('暴力') || reason.includes('色情'))
     return 'priority-high'
   return 'priority-normal'
 }
 
-const getPriorityText = (report: any) => {
+const getPriorityText = (report: Report) => {
   const reason = (report.reason || '').toLowerCase()
   if (reason.includes('违法') || reason.includes('暴力') || reason.includes('色情'))
     return '高优先级'
@@ -399,36 +441,47 @@ const getStatusText = (status: number) => {
   return { 0: '待处理', 1: '已驳回', 2: '已核实' }[status] || '未知'
 }
 
-const handleReport = async (report: any, status: number) => {
+const handleReport = async (report: Report, status: 1 | 2) => {
+  if (handling.value || report.status !== 0) return
   const action = status === 2 ? '核实' : '驳回'
-  const ok = await confirm(`确定${action}该举报吗？`, `${action}举报`)
-  if (!ok) return
+  const message =
+    status === 2 && report.targetType === 'circle_post'
+      ? `核实后将下架校园动态 #${report.targetId}。确认继续吗？`
+      : `确定${action}该举报吗？`
+  handling.value = true
   try {
-    await adminApi.handleReport(report.id, {
-      status: status === 2 ? 'approved' : 'rejected',
-      handleResult: ''
-    } as any)
+    const ok = await confirm(message, `${action}举报`)
+    if (!ok) return
+    const response = await adminApi.handleReport(report.id, { status })
+    if (response.code !== 200) throw new Error('处理结果未确认')
     report.status = status
     toast.success(`已${action}`)
-    fetchReports()
+    pendingCount.value = Math.max(0, pendingCount.value - 1)
+    if (activeTab.value === 'pending' && reports.value.length === 1 && currentPage.value > 1)
+      currentPage.value--
+    await fetchReports()
   } catch (err: any) {
     logger.error('Failed to handle report', { error: err.message })
     toast.error('操作失败')
+  } finally {
+    handling.value = false
   }
 }
 
-const viewDetail = async (report: any) => {
+const viewDetail = async (report: Report) => {
+  const request = ++detailRequest
   detailLoading.value = true
   detailDialog.value = true
   detailData.value = null
   try {
     const response = await adminApi.getReportById(report.id)
-    detailData.value = response.data || report
+    if (request === detailRequest) detailData.value = response.data || report
   } catch (err: any) {
+    if (request !== detailRequest) return
     logger.error('Failed to fetch report detail', { error: err.message })
     toast.error('获取详情失败')
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -442,16 +495,7 @@ watch(activeTab, () => {
   fetchReports()
 })
 
-onMounted(() => {
-  fetchReports()
-  // 单独获取待处理数量用于 badge 显示
-  adminApi
-    .getPendingReports({ pageNum: 1, pageSize: 1, status: 0 } as any)
-    .then((res) => {
-      pendingCount.value = res.data?.total || 0
-    })
-    .catch(() => {})
-})
+onMounted(fetchReports)
 </script>
 
 <style scoped>
@@ -835,6 +879,7 @@ onMounted(() => {
 }
 
 .detail-value {
+  overflow-wrap: anywhere;
   flex: 1;
   color: var(--text-primary);
 }

@@ -1,4 +1,4 @@
-# Campus Blog — agent notes
+# 校园圈 (campus-circle) — agent notes
 
 ## Scope and existing rules
 
@@ -13,7 +13,7 @@ Java 21 and Maven. For an application run, copy `edu_project/.env.example` to th
 python3 -B scripts/test_backend.py h2
 python3 -B scripts/test_backend.py sqlite
 mvn -f edu_project/pom.xml package -DskipTests
-python3 -B scripts/smoke_jar.py edu_project/target/campus-blog.jar
+python3 -B scripts/smoke_jar.py edu_project/target/campus-circle.jar
 ```
 
 `mvn test` does not build Vue. Packaging runs the pinned production Vue build and bundles its output. In production mode REST mappings are scoped to `/api`; existing strict security and rate-limit rules must follow that prefix. Root and explicitly listed deep links serve the packaged UI, not API fallback. Test resource configuration keeps Spring MockMvc routes unprefixed unless explicitly requested by a test.
@@ -31,7 +31,7 @@ Java source root: `edu_project/src/main/java/com/example/edu_project/`.
 
 ## Frontend: run and verify
 
-Commands below run from `edu_project_vue/`. Use Node 22 (>=22.13) or Node 24+: `.npmrc` enables `engine-strict`, and locked jsdom/Vitest dependencies reject the README's Node 18 minimum.
+Commands below run from `edu_project_vue/`. Use Node 22 (>=22.13) or Node 24+: `.npmrc` enables `engine-strict`, and locked jsdom/Vitest dependencies require a modern runtime.
 
 ```sh
 npm ci

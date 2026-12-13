@@ -79,7 +79,7 @@
           >
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
-          <span>校友圈管理</span>
+          <span>校园动态管理</span>
         </router-link>
         <router-link to="/admin/tags" class="nav-item" active-class="active">
           <svg

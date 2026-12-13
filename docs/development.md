@@ -33,12 +33,13 @@ npm run test:run
 npm run build
 ```
 
-## 单 JAR 烟雾测试
+## 单 JAR 冒烟测试
 
 从仓库根目录执行：
 
 ```sh
-python3 -B scripts/smoke_jar.py edu_project/target/campus-blog.jar
+mvn -f edu_project/pom.xml clean package -DskipTests
+python3 -B scripts/smoke_jar.py edu_project/target/campus-circle.jar
 ```
 
 使用临时 SQLite、随机测试账号和本地 SMTP 收件器，验证端口/数据库配置、嵌入的页面资源、登录及社区主流程。不会发送真实邮件，也不访问现有站点数据库。

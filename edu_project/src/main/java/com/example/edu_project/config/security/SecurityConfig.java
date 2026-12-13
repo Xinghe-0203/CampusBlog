@@ -44,7 +44,7 @@ public class SecurityConfig {
     /**
      * CORS 允许的来源列表
      * 可通过环境变量 CORS_ALLOWED_ORIGINS 配置，多个来源用逗号分隔
-     * 示例: http://localhost:8080,http://127.0.0.1:8080,https://campus-blog.com
+     * 示例: http://localhost:8080,http://127.0.0.1:8080,https://campus.example.org
      */
     @Value("${cors.allowed-origins:http://localhost:3000,http://localhost:8825,http://127.0.0.1:3000,http://127.0.0.1:8825}")
     private String allowedOrigins;

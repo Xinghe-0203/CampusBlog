@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CircleBookmarkButton from './CircleBookmarkButton.vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../../stores/user'
 import { formatRelativeTime, formatNumber } from '../../utils'
@@ -312,6 +313,7 @@ const handlePreview = (images: string[], index: number) => emit('preview', image
         </svg>
         {{ formatNumber(post.viewCount || 0) }}
       </span>
+      <CircleBookmarkButton :post-id="Number(post.id)" compact class="feed-card__action" />
     </footer>
   </article>
 </template>
@@ -664,6 +666,7 @@ const handlePreview = (images: string[], index: number) => emit('preview', image
 
 /* Actions */
 .feed-card__actions {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: var(--spacing-xs);

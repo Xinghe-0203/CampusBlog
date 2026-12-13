@@ -367,3 +367,16 @@ CREATE TABLE IF NOT EXISTS blog_message (
     create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     is_deleted INT DEFAULT 0
 );
+
+-- 校园圈私人收藏；只保存所有者与动态 ID，不复制内容。
+CREATE TABLE IF NOT EXISTS blog_circle_bookmark (
+    bookmark_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    owner_id BIGINT NOT NULL,
+    post_id BIGINT NOT NULL,
+    saved_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (owner_id, post_id),
+    FOREIGN KEY (owner_id) REFERENCES sys_user (id) ON DELETE CASCADE,
+    FOREIGN KEY (post_id) REFERENCES blog_circle_post (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_circle_bookmark_owner_order ON blog_circle_bookmark (owner_id, bookmark_id);
+CREATE INDEX IF NOT EXISTS idx_circle_bookmark_post ON blog_circle_bookmark (post_id);

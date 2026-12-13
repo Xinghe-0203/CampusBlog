@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { useThemeStore } from '@/stores/theme'
 import { useCampusAppearance } from '@/composables/useCampusAppearance'
-import { destroyLogger } from '@/utils/logger'
 import Navbar from '@/components/layout/Navbar.vue'
 import Footer from '@/components/layout/Footer.vue'
 import BackToTop from '@/components/common/BackToTop.vue'
@@ -25,10 +24,7 @@ function pageKey(current: RouteLocationNormalizedLoaded) {
 }
 
 onMounted(themeStore.initTheme)
-onUnmounted(() => {
-  themeStore.destroyTheme()
-  destroyLogger()
-})
+onUnmounted(themeStore.destroyTheme)
 </script>
 
 <template>

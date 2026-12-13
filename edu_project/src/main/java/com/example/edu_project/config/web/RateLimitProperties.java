@@ -2,17 +2,16 @@ package com.example.edu_project.config.web;
 
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
 
-import java.util.HashMap;
 import java.util.Map;
+
+import static java.util.Map.entry;
 
 /**
  * 限流配置属性类
  * 集中管理接口限流阈值配置
  */
 @Data
-@Component
 @ConfigurationProperties(prefix = "rate-limit")
 public class RateLimitProperties {
 
@@ -136,36 +135,34 @@ public class RateLimitProperties {
      */
     private int statistics = 20;
 
-    /**
-     * 获取所有限流配置的Map形式，便于动态查找
-     */
-    public Map<String, Integer> getAllLimits() {
-        Map<String, Integer> limits = new HashMap<>();
-        limits.put("/api/user/login", login);
-        limits.put("/api/user/register", register);
-        limits.put("/api/auth/register/send-code", sendCode);
-        limits.put("/api/auth/password/send-code", sendCode);
-        limits.put("/api/auth/password/reset-password", resetPassword);
-        limits.put("/api/user/search", userSearch);
-        limits.put("/api/media/upload", mediaUpload);
-        limits.put("/api/circle/post", circlePost);
-        limits.put("/api/user/", userGeneral);
-        limits.put("/api/post/", postGeneral);
-        limits.put("/api/comment/", comment);
-        limits.put("/api/like/", like);
-        limits.put("/api/collect/", collect);
-        limits.put("/api/circle/", circleGeneral);
-        limits.put("/api/media/", mediaGeneral);
-        limits.put("/api/share/", share);
-        limits.put("/api/message/", message);
-        limits.put("/api/auth/", auth);
-        limits.put("/api/tag/", tag);
-        limits.put("/api/topic/", topic);
-        limits.put("/api/follow/", follow);
-        limits.put("/api/trending/", trending);
-        limits.put("/api/notification/", notification);
-        limits.put("/api/report/", report);
-        limits.put("/api/statistics/", statistics);
-        return limits;
+    /** 校园墙翻页、搜索、收藏列表和批量状态查询。详情会写阅读数，不在此列。 */
+    private int circleRead = 120;
+
+    /** 文章列表、我的文章和搜索建议。 */
+    private int postRead = 120;
+
+    /** 相对于 MVC 接口前缀。精确端点优先于所属模块；根路径写操作同样受限。 */
+    Map<String, Integer> routes() {
+        return Map.ofEntries(
+                entry("/user/login", login), entry("/user/register", register),
+                entry("/auth/register/verify", Math.min(register, auth)),
+                entry("/auth/register/send-code", sendCode), entry("/auth/password/send-code", sendCode),
+                entry("/auth/password/reset-password", resetPassword), entry("/user/search", userSearch),
+                entry("/media/upload", mediaUpload), entry("/media/upload/multiple", Math.min(mediaUpload, mediaGeneral)),
+                entry("/circle/post", circlePost), entry("/user", userGeneral), entry("/post", postGeneral),
+                entry("/comment", comment), entry("/like", like), entry("/collect", collect),
+                entry("/circle", circleGeneral), entry("/media", mediaGeneral), entry("/share", share),
+                entry("/message", message), entry("/auth", auth), entry("/tag", tag), entry("/topic", topic),
+                entry("/follow", follow), entry("/trending", trending), entry("/notification", notification),
+                entry("/report", report), entry("/statistics", statistics));
+    }
+
+    Map<String, Integer> feedReads() {
+        return Map.ofEntries(
+                entry("/circle/feed/recommend", circleRead), entry("/circle/feed/following", circleRead),
+                entry("/circle/search", circleRead), entry("/circle/user/{userId}", circleRead),
+                entry("/circle/bookmarks", circleRead), entry("/circle/bookmarks/status", circleRead),
+                entry("/post/list", postRead), entry("/post/my", postRead),
+                entry("/post/search/advanced", postRead), entry("/post/search/suggest", postRead));
     }
 }

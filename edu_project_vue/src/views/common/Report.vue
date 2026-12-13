@@ -16,7 +16,11 @@
               <line x1="4" y1="22" x2="4" y2="15" />
             </svg>
           </div>
-          <h2 class="card-title">举报内容</h2>
+          <h2 class="card-title">
+            举报{{
+              isReportTarget(route.params.type) ? reportTargetLabels[route.params.type] : '内容'
+            }}
+          </h2>
           <p class="card-subtitle">您的反馈将帮助我们维护良好的社区环境</p>
         </div>
 
@@ -43,15 +47,18 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label">详细说明 <span class="optional">（可选）</span></label>
+            <label for="report-detail" class="form-label"
+              >详细说明 <span class="optional">（可选）</span></label
+            >
             <textarea
+              id="report-detail"
               v-model="form.description"
               class="form-input"
               placeholder="请详细描述举报原因，以便我们更好地处理..."
               rows="4"
-              maxlength="500"
+              :maxlength="descriptionLimit"
             ></textarea>
-            <span class="char-count">{{ form.description.length }}/500</span>
+            <span class="char-count">{{ form.description.length }}/{{ descriptionLimit }}</span>
           </div>
 
           <div class="form-actions">
@@ -60,7 +67,7 @@
               type="submit"
               class="btn btn-primary"
               :class="{ loading: loading }"
-              :disabled="loading || !form.reason"
+              :disabled="loading || !form.reason || form.description.length > descriptionLimit"
             >
               <svg
                 v-if="!loading"
@@ -84,7 +91,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed } from 'vue'
+import { isReportTarget, reportTargetLabels } from './reportTarget'
 import { useRoute, useRouter } from 'vue-router'
 import { reportApi } from '../../api/report'
 import { useLogger } from '../../utils/logger'
@@ -110,30 +118,40 @@ const reasons = [
   { value: 'other', label: '其他原因', icon: '❓' }
 ]
 
-const handleSubmit = async () => {
-  if (!form.reason) return
+// The server persists a single reason, including the description and separator.
+const category = computed(() => reasons.find((r) => r.value === form.reason)?.label || '')
+const descriptionLimit = computed(
+  () => 500 - (category.value.length || Math.max(...reasons.map((r) => r.label.length))) - 1
+)
 
-  const typeStr = String(route.params.type || '')
-  const validTypes = ['post', 'comment', 'user']
-  if (!validTypes.includes(typeStr)) {
+const handleSubmit = async () => {
+  if (loading.value || !category.value) return
+  if (form.description.length > descriptionLimit.value) {
+    toast.error('请缩短详细说明后再提交')
+    return
+  }
+  const typeStr = route.params.type
+  if (!isReportTarget(typeStr)) {
     toast.error('无效的举报类型')
     return
   }
-  const targetId = parseInt(String(route.params.id || ''))
-  if (!targetId || targetId <= 0) {
+  const rawId = route.params.id
+  const targetId = Number(rawId)
+  if (typeof rawId !== 'string' || !/^[1-9]\d*$/.test(rawId) || !Number.isSafeInteger(targetId)) {
     toast.error('无效的举报目标')
     return
   }
 
   loading.value = true
   try {
-    await reportApi.createReport({
-      targetType: typeStr as any,
+    const description = form.description.trim()
+    const result = await reportApi.createReport({
+      targetType: typeStr,
       targetId,
-      reason: form.reason,
-      description: form.description
+      reason: description ? category.value + '：' + description : category.value
     })
 
+    if (result.code !== 200) throw new Error('举报未提交')
     toast.success('举报已提交，感谢您的反馈')
     goBack()
   } catch (err: any) {

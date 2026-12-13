@@ -161,7 +161,7 @@
             :class="{ active: activeTab === 'circle' }"
             @click="switchTab('circle', 1)"
           >
-            校友圈
+            校园动态
           </button>
           <div class="tabs-slider" :style="sliderStyle"></div>
         </div>
@@ -354,7 +354,7 @@
               <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
               <path d="M16 3.13a4 4 0 0 1 0 7.75" />
             </svg>
-            <p class="empty-title">TA还没有发布校友圈动态</p>
+            <p class="empty-title">TA还没有发布动态</p>
           </div>
           <div v-else>
             <div v-for="post in circles" :key="post.id" class="post-card">

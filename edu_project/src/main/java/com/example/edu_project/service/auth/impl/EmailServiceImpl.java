@@ -45,7 +45,7 @@ public class EmailServiceImpl implements EmailService {
     @Autowired
     private SysUserMapper sysUserMapper;
 
-    @Value("${mail.from:${spring.mail.username:noreply@campusblog.com}}")
+    @Value("${mail.from:${spring.mail.username:}}")
     private String fromEmail;
 
     @Value("${mail.verification.expire-minutes:5}")
@@ -131,7 +131,7 @@ public class EmailServiceImpl implements EmailService {
         try {
             code = generateSecureCode();
             sendHtmlEmail(to, code, type == VerificationType.REGISTER
-                    ? "校园博客论坛 - 注册验证码" : "校园博客论坛 - 密码找回验证码");
+                    ? "校园圈 - 注册验证码" : "校园圈 - 密码找回验证码");
         } catch (RuntimeException error) {
             synchronized (verificationStore) {
                 pending.remove(key);
@@ -241,7 +241,7 @@ public class EmailServiceImpl implements EmailService {
                 simpleMessage.setFrom(fromEmail);
                 simpleMessage.setTo(to);
                 simpleMessage.setSubject(subject);
-                simpleMessage.setText("您的验证码是: " + code + "\n验证码 " + expireMinutes + " 分钟内有效，请勿泄露给他人。\n\n如非本人操作，请忽略此邮件。");
+                simpleMessage.setText("【校园圈】您的验证码是: " + code + "\n验证码 " + expireMinutes + " 分钟内有效，请勿泄露给他人。\n\n如非本人操作，请忽略此邮件。");
                 mailSender.send(simpleMessage);
             } catch (MailException ex) {
                 throw new BusinessException(500, "邮件发送失败，请稍后重试");
@@ -274,7 +274,7 @@ public class EmailServiceImpl implements EmailService {
                 "<body>\n" +
                 "    <div class=\"container\">\n" +
                 "        <div class=\"header\">\n" +
-                "            <h1>校园博客论坛</h1>\n" +
+                "            <h1>校园圈</h1>\n" +
                 "        </div>\n" +
                 "        <div class=\"content\">\n" +
                 "            <p>您好，</p>\n" +

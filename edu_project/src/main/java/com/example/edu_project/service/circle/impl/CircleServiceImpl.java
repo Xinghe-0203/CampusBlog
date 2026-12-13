@@ -24,6 +24,7 @@ import com.example.edu_project.service.social.NotificationService;
 import com.example.edu_project.utils.HtmlSanitizer;
 import com.example.edu_project.vo.circle.CircleCommentVO;
 import com.example.edu_project.vo.circle.CircleLikeResultVO;
+import com.example.edu_project.dto.circle.CircleFeedQuery;
 import com.example.edu_project.vo.circle.CirclePostVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -297,8 +298,8 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
 
     @Override
     @Transactional(readOnly = true)
-    public List<CirclePostVO> getRecommendFeed(int page, int pageSize, Long currentUserId) {
-        return circleQueryService.getRecommendFeed(page, pageSize, currentUserId);
+    public List<CirclePostVO> getRecommendFeed(CircleFeedQuery filter, Long currentUserId) {
+        return circleQueryService.getRecommendFeed(filter, currentUserId);
     }
 
     @Override

@@ -9,15 +9,17 @@ import com.example.edu_project.common.enums.ReportStatus;
 import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.dto.social.HandleReportRequest;
 import com.example.edu_project.dto.social.ReportRequest;
-import com.example.edu_project.entity.*;
-import com.example.edu_project.mapper.*;
-import com.example.edu_project.service.social.BlogCommentService;
+import com.example.edu_project.entity.BlogReport;
+import com.example.edu_project.entity.SysUser;
+import com.example.edu_project.mapper.BlogReportMapper;
+import com.example.edu_project.mapper.SysUserMapper;
+import com.example.edu_project.service.social.NotificationService;
 import com.example.edu_project.service.social.ReportService;
 import com.example.edu_project.utils.SecurityUtils;
 import com.example.edu_project.utils.UserConverter;
 import com.example.edu_project.vo.social.ReportVO;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,59 +31,30 @@ import java.util.*;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class ReportServiceImpl extends ServiceImpl<BlogReportMapper, BlogReport> implements ReportService {
 
-    @Autowired
-    private SysUserMapper sysUserMapper;
-
-    @Autowired
-    private BlogPostMapper blogPostMapper;
-
-    @Autowired
-    private BlogCommentMapper blogCommentMapper;
-
-    @Autowired
-    private BlogCommentService blogCommentService;
-
-    @Autowired
-    private BlogCollectMapper blogCollectMapper;
-
-    @Autowired
-    private BlogLikeMapper blogLikeMapper;
-
-    @Autowired
-    private com.example.edu_project.service.social.NotificationService notificationService;
-
-    @Autowired
-    private com.example.edu_project.mapper.TopicMapper topicMapper;
+    private final SysUserMapper sysUserMapper;
+    private final NotificationService notificationService;
+    private final ReportTargets targets;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createReport(ReportRequest request, Long reporterId) {
-        // 参数校验
-        if (request.getReason() == null || request.getReason().trim().isEmpty()) {
+        if (reporterId == null) throw new BusinessException(401, "请先登录");
+        if (request.getReason() == null || request.getReason().isBlank()) {
             throw new BusinessException(400, "举报原因不能为空");
         }
-        if (request.getReason().length() > 1000) {
-            throw new BusinessException(400, "举报原因不能超过1000字符");
+        if (request.getReason().length() > 500) {
+            throw new BusinessException(400, "举报原因不能超过500字符");
         }
 
-        // 校验 targetType
         String targetType = request.getTargetType();
-        if (!isValidTargetType(targetType)) {
-            throw new BusinessException(400, "无效的举报目标类型");
-        }
-
-        // 校验 targetId
+        ReportTargets.Kind kind = ReportTargets.Kind.from(targetType);
         if (request.getTargetId() == null || request.getTargetId() <= 0) {
             throw new BusinessException(400, "无效的举报目标ID");
         }
-
-        // 获取被举报用户ID
-        Long reportedUserId = getReportedUserId(targetType, request.getTargetId());
-        if (reportedUserId == null) {
-            throw new BusinessException(404, "举报目标不存在");
-        }
+        Long reportedUserId = targets.readableAuthor(kind, request.getTargetId(), reporterId);
 
         // 不能举报自己
         if (Objects.equals(reporterId, reportedUserId)) {
@@ -105,12 +78,12 @@ public class ReportServiceImpl extends ServiceImpl<BlogReportMapper, BlogReport>
         report.setTargetType(targetType);
         report.setTargetId(request.getTargetId());
         report.setReason(request.getReason().trim());
-        report.setStatus(0); // 待处理
+        report.setStatus(ReportStatus.PENDING.getValue());
 
         this.save(report);
 
-        log.info("[AUDIT] 举报创建: reportId={}, reporterId={}, targetType={}, targetId={}, reason={}",
-                report.getId(), reporterId, targetType, request.getTargetId(), request.getReason());
+        log.info("[AUDIT] 举报创建: reportId={}, reporterId={}, targetType={}, targetId={}",
+                report.getId(), reporterId, targetType, request.getTargetId());
         return report.getId();
     }
 
@@ -120,7 +93,7 @@ public class ReportServiceImpl extends ServiceImpl<BlogReportMapper, BlogReport>
         Page<BlogReport> pageParam = new Page<>(page, pageSize);
         LambdaQueryWrapper<BlogReport> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogReport::getReporterId, reporterId)
-                .orderByDesc(BlogReport::getCreateTime);
+                .orderByDesc(BlogReport::getCreateTime, BlogReport::getId);
 
         IPage<BlogReport> reportPage = this.page(pageParam, wrapper);
         return convertToVOPage(reportPage);
@@ -136,7 +109,7 @@ public class ReportServiceImpl extends ServiceImpl<BlogReportMapper, BlogReport>
         Page<BlogReport> pageParam = new Page<>(page, pageSize);
         LambdaQueryWrapper<BlogReport> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogReport::getStatus, 0) // 待处理状态
-                .orderByAsc(BlogReport::getCreateTime); // 按时间正序，先举报先处理
+                .orderByAsc(BlogReport::getCreateTime, BlogReport::getId); // 按时间正序，先举报先处理
 
         IPage<BlogReport> reportPage = this.page(pageParam, wrapper);
         return convertToVOPage(reportPage);
@@ -153,7 +126,7 @@ public class ReportServiceImpl extends ServiceImpl<BlogReportMapper, BlogReport>
         if (status != null) {
             wrapper.eq(BlogReport::getStatus, status);
         }
-        wrapper.orderByAsc(BlogReport::getCreateTime);
+        wrapper.orderByAsc(BlogReport::getCreateTime, BlogReport::getId);
 
         IPage<BlogReport> reportPage = this.page(pageParam, wrapper);
         return convertToVOPage(reportPage);
@@ -177,132 +150,52 @@ public class ReportServiceImpl extends ServiceImpl<BlogReportMapper, BlogReport>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void handleReport(Long reportId, HandleReportRequest request, Long handlerId) {
-        // 管理员权限校验
-        if (!SecurityUtils.isCurrentUserAdmin()) {
+        if (!SecurityUtils.isCurrentUserAdmin() || !Objects.equals(SecurityUtils.getCurrentUserId(), handlerId)) {
             throw new BusinessException(403, "需要管理员权限");
         }
-        // 参数校验
         if (request.getStatus() == null) {
             throw new BusinessException(400, "处理状态不能为空");
         }
-        if (request.getStatus() != 1 && request.getStatus() != 2) {
+        ReportStatus decision = ReportStatus.fromValue(request.getStatus());
+        if (decision == null || decision.isPending()) {
             throw new BusinessException(400, "处理状态必须是1（已驳回）或2（已核实）");
         }
-
-        BlogReport report = this.getById(reportId);
-        if (report == null) {
-            throw new BusinessException(404, "举报记录不存在");
+        if (request.getHandlerResult() != null && request.getHandlerResult().length() > 500) {
+            throw new BusinessException(400, "处理结果说明不能超过500字符");
         }
-        if (report.getStatus() != 0) {
+
+        baseMapper.lockDecision(reportId);
+        BlogReport report = baseMapper.decisionTarget(reportId);
+        if (report == null) throw new BusinessException(404, "举报记录不存在");
+        if (!Objects.equals(report.getStatus(), ReportStatus.PENDING.getValue())) {
             throw new BusinessException(400, "该举报已被处理");
         }
 
-        // 更新举报状态
-        report.setStatus(request.getStatus());
-        report.setHandlerId(handlerId);
-        report.setHandlerResult(request.getHandlerResult());
-        report.setHandleTime(LocalDateTime.now());
+        // 状态、目标处置与通知为同一事务。原内容已不存在时仍可驳回，不可误处置同 ID 的其他目标。
+        ReportTargets.Kind resolved = decision.isResolved() ? targets.resolve(report, handlerId) : null;
+        int changed = baseMapper.update(null, new LambdaUpdateWrapper<BlogReport>()
+                .eq(BlogReport::getId, reportId)
+                .eq(BlogReport::getStatus, ReportStatus.PENDING.getValue())
+                .set(BlogReport::getStatus, decision.getValue())
+                .set(BlogReport::getHandlerId, handlerId)
+                .set(BlogReport::getHandlerResult, request.getHandlerResult())
+                .set(BlogReport::getHandleTime, LocalDateTime.now()));
+        if (changed != 1) throw new BusinessException(409, "该举报已被处理，请刷新");
 
-        this.updateById(report);
+        String title = decision.isResolved() ? "举报已核实" : "举报已驳回";
+        String explanation = request.getHandlerResult();
+        if (explanation == null || explanation.isBlank()) explanation = title;
+        notificationService.sendNotification("REPORT", title,
+                "您提交的举报（ID: " + reportId + "）已处理，处理结果：" + explanation,
+                handlerId, report.getReporterId(), report.getTargetType(), report.getTargetId());
 
-        log.info("[AUDIT] 举报处理: reportId={}, handlerId={}, status={}, result={}",
-                reportId, handlerId, request.getStatus(), request.getHandlerResult());
-
-        // 如果是已核实状态，对被举报内容进行相应处理
-        if (request.getStatus() == ReportStatus.RESOLVED.getValue()) {
-            String targetType = report.getTargetType();
-            Long targetId = report.getTargetId();
-
-            switch (targetType) {
-                case "post":
-                    BlogPost post = blogPostMapper.selectById(targetId);
-                    if (post != null) {
-                        // 记录文章的话题信息，用于后续调整话题计数
-                        List<Long> topicIds = parseTopicIds(post.getTopicIds());
-
-                        post.setIsDeleted(1);
-                        blogPostMapper.updateById(post);
-                        // 级联清理点赞记录
-                        blogLikeMapper.update(null, new LambdaUpdateWrapper<BlogLike>()
-                                .eq(BlogLike::getPostId, targetId)
-                                .set(BlogLike::getIsDeleted, 1));
-                        // 级联清理收藏记录
-                        blogCollectMapper.update(null, new LambdaUpdateWrapper<BlogCollect>()
-                                .eq(BlogCollect::getPostId, targetId)
-                                .set(BlogCollect::getIsDeleted, 1));
-
-                        // 调整话题的文章计数
-                        for (Long topicId : topicIds) {
-                            topicMapper.decrementPostCount(topicId);
-                        }
-                    }
-                    break;
-                case "comment":
-                    blogCommentService.removeById(targetId);
-                    break;
-                case "user":
-                    // 封禁用户
-                    SysUser user = sysUserMapper.selectById(targetId);
-                    if (user != null) {
-                        user.setStatus(0); // 设为禁用状态
-                        sysUserMapper.updateById(user);
-                    }
-                    break;
-            }
+        // 已删除的内容无法再次查询到作者。使用已核对的记录，不向作者透露举报人或反馈内容。
+        if (resolved != null && !Objects.equals(report.getReportedUserId(), report.getReporterId())) {
+            notificationService.sendNotification("REPORT", "内容处理通知",
+                    "您的" + resolved.label + "因违反社区规定已被处理。",
+                    handlerId, report.getReportedUserId(), report.getTargetType(), report.getTargetId());
         }
-
-        // 通知举报人处理结果
-        String notifyTitle = request.getStatus() == ReportStatus.RESOLVED.getValue() ? "举报已核实" : "举报已驳回";
-        String notifyContent = "您提交的举报（ID: " + reportId + "）已处理，处理结果：" + (request.getHandlerResult() != null ? request.getHandlerResult() : (request.getStatus() == ReportStatus.RESOLVED.getValue() ? "举报内容已被处理" : "举报不成立"));
-        notificationService.sendNotification("REPORT", notifyTitle, notifyContent, handlerId, report.getReporterId(), report.getTargetType(), report.getTargetId());
-
-        // 通知被举报内容作者处理结果
-        if (request.getStatus() == ReportStatus.RESOLVED.getValue()) {
-            String targetNotifyTitle = "内容处理通知";
-            String targetNotifyContent = "您的" + getTargetTypeLabel(report.getTargetType()) + "因违反社区规定已被处理，详情：" + (request.getHandlerResult() != null ? request.getHandlerResult() : "内容已被删除或限制");
-            Long targetAuthorId = getReportedUserId(report.getTargetType(), report.getTargetId());
-            if (targetAuthorId != null && !targetAuthorId.equals(report.getReporterId())) {
-                notificationService.sendNotification("REPORT", targetNotifyTitle, targetNotifyContent, handlerId, targetAuthorId, report.getTargetType(), report.getTargetId());
-            }
-        }
-    }
-
-    /**
-     * 获取目标类型的中文标签
-     */
-    private String getTargetTypeLabel(String targetType) {
-        return switch (targetType) {
-            case "post" -> "文章";
-            case "comment" -> "评论";
-            case "user" -> "账号";
-            default -> "内容";
-        };
-    }
-
-    /**
-     * 校验目标类型是否合法
-     */
-    private boolean isValidTargetType(String targetType) {
-        return "post".equals(targetType) || "comment".equals(targetType) || "user".equals(targetType);
-    }
-
-    /**
-     * 根据目标类型和ID获取被举报用户ID
-     */
-    private Long getReportedUserId(String targetType, Long targetId) {
-        switch (targetType) {
-            case "post":
-                BlogPost post = blogPostMapper.selectById(targetId);
-                return post != null ? post.getUserId() : null;
-            case "comment":
-                BlogComment comment = blogCommentMapper.selectById(targetId);
-                return comment != null ? comment.getUserId() : null;
-            case "user":
-                SysUser user = sysUserMapper.selectById(targetId);
-                return user != null ? user.getId() : null;
-            default:
-                return null;
-        }
+        log.info("[AUDIT] 举报处理: reportId={}, handlerId={}, status={}", reportId, handlerId, decision);
     }
 
     /**
@@ -394,19 +287,5 @@ public class ReportServiceImpl extends ServiceImpl<BlogReportMapper, BlogReport>
                 .collect(java.util.stream.Collectors.toList()));
 
         return result;
-    }
-
-    /**
-     * 解析话题ID数组字符串
-     */
-    private List<Long> parseTopicIds(String topicIdsJson) {
-        if (topicIdsJson == null || topicIdsJson.isEmpty()) {
-            return Collections.emptyList();
-        }
-        try {
-            return cn.hutool.json.JSONUtil.toList(topicIdsJson, Long.class);
-        } catch (Exception e) {
-            return Collections.emptyList();
-        }
     }
 }
