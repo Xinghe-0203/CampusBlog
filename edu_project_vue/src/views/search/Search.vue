@@ -4,21 +4,30 @@
     <section class="search-hero" :class="{ 'has-results': hasSearched }">
       <h1 class="search-title">搜索</h1>
       <p class="search-subtitle">发现文章、校友圈、标签和更多内容</p>
-      <div class="search-input-wrap">
+      <div class="search-input-wrap" @focusin="focused = true" @focusout="focusOut">
         <input
-          ref="searchInputRef"
           v-model="searchQuery"
           type="text"
           placeholder="输入关键词..."
           class="search-field"
-          @keyup.enter="doSearch"
-          @focus="onSearchFocus"
-          @blur="hideSuggestions"
+          @keydown.enter="submitFromKeyboard"
           maxlength="200"
           aria-label="搜索"
         />
         <button class="search-submit" @click="doSearch" aria-label="执行搜索">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
         </button>
         <transition name="dropdown">
           <div v-if="showSuggestions && suggestions.length > 0" class="suggestions-dropdown">
@@ -26,7 +35,8 @@
               v-for="(suggestion, index) in suggestions"
               :key="index"
               class="suggestion-item"
-              @mousedown.prevent="selectSuggestion(suggestion)"
+              @mousedown.prevent
+              @click="selectSuggestion(suggestion)"
             >
               <span class="suggestion-text">{{ suggestion }}</span>
             </button>
@@ -54,27 +64,29 @@
     <section v-if="!hasSearched && searchHistory.length > 0" class="history-section">
       <div class="section-label">
         <span>搜索历史</span>
-        <button class="clear-btn" @click="clearSearchHistory">清除</button>
+        <button class="clear-btn" @click="updateHistory([])">清除</button>
       </div>
       <div class="history-chips">
-        <button
-          v-for="item in searchHistory"
-          :key="item"
-          class="history-chip"
-          @click="searchQuery = item; doSearch()"
-        >
-          <span>{{ item }}</span>
-          <span class="chip-x" @click.stop="removeHistoryItem(item)" aria-label="删除">&times;</span>
-        </button>
+        <span v-for="item in searchHistory" :key="item" class="history-chip">
+          <button type="button" @click="selectSuggestion(item)">{{ item }}</button>
+          <button
+            type="button"
+            class="chip-x"
+            @click="updateHistory(searchHistory.filter((text) => text !== item))"
+            :aria-label="'删除搜索记录：' + item"
+          >
+            &times;
+          </button>
+        </span>
       </div>
     </section>
 
     <!-- Results area -->
     <section v-if="hasSearched" class="results-section">
       <!-- Error state -->
-      <div v-if="error" class="state-block state-error">
+      <div v-if="error && !results.length" class="state-block state-error">
         <p class="state-text">{{ error }}</p>
-        <button class="btn btn-primary btn-sm" @click="doSearch">重试</button>
+        <button class="btn btn-primary btn-sm" @click="loadMore">重试</button>
       </div>
 
       <!-- Loading skeleton -->
@@ -87,147 +99,115 @@
       </div>
 
       <template v-else>
+        <p v-if="notice" class="state-text" role="status">{{ notice }}</p>
         <!-- Result count -->
         <p v-if="results.length > 0" class="result-count">
-          找到 <strong>{{ totalResults }}</strong> 个结果
+          {{ activeFilter === 'all' || activeFilter === 'circles' ? '已显示' : '找到' }}
+          <strong>{{ totalResults }}</strong> 个结果
         </p>
 
-        <!-- Users -->
-        <div v-if="activeFilter === 'users' && results.length > 0" class="result-stack">
-          <router-link
-            v-for="item in results"
-            :key="item.userId"
-            :to="`/user/${item.userId}`"
-            class="user-card"
-          >
-            <img :src="item.avatar || defaultAvatar" class="user-avatar" @error="onAvatarError" alt="" />
-            <div class="user-meta">
-              <span class="user-display">{{ item.nickname || item.username }}</span>
-              <span class="user-handle">@{{ item.username }}</span>
-            </div>
-          </router-link>
-        </div>
-
-        <!-- Posts -->
-        <div v-else-if="activeFilter === 'posts' && results.length > 0" class="result-stack">
-          <router-link
-            v-for="item in results"
-            :key="item.id"
-            :to="`/post/${item.id}`"
-            class="post-card"
-          >
-            <h3 class="post-card-title">{{ item.title }}</h3>
-            <p class="post-card-excerpt">{{ truncateText(item.summary, 160) }}</p>
-            <div class="post-card-footer">
-              <span class="post-card-author">{{ item.nickname || item.username }}</span>
-              <span class="post-card-dot">&middot;</span>
-              <span class="post-card-time">{{ formatRelativeTime(item.createTime) }}</span>
-            </div>
-          </router-link>
-        </div>
-
-        <!-- Circles -->
-        <div v-else-if="activeFilter === 'circles' && results.length > 0" class="result-stack">
-          <router-link
-            v-for="item in results"
-            :key="item.id"
-            :to="`/circle/${item.id}`"
-            class="circle-card"
-          >
-            <div class="circle-card-head">
-              <img :src="item.userAvatar || defaultAvatar" class="circle-avatar" @error="(e: Event) => { const t = e.target as HTMLImageElement; if (t) t.src = defaultAvatar; }" alt="" />
-              <span class="circle-author">{{ item.userNickname || item.userUsername }}</span>
-              <span class="circle-time">{{ item.timeAgo || formatRelativeTime(item.createTime) }}</span>
-            </div>
-            <p class="circle-text">{{ truncateText(item.content, 200) }}</p>
-            <div v-if="item.topicNames && item.topicNames.length > 0" class="circle-topic-row">
-              <router-link v-for="(topic, idx) in item.topicNames" :key="topic" :to="`/topic/${item.topicIds?.[idx] || ''}`" class="topic-tag">#{{ topic }}</router-link>
-            </div>
-            <div v-if="item.images && item.images.length > 0" class="circle-img-row">
-              <img v-for="(img, idx) in item.images.slice(0, 3)" :key="idx" :src="img" class="circle-thumb" alt="" />
-            </div>
-          </router-link>
-        </div>
-
-        <!-- Tags -->
-        <div v-else-if="activeFilter === 'tags' && results.length > 0" class="tag-cloud">
-          <router-link
-            v-for="item in results"
-            :key="item.id"
-            :to="`/tag/${item.id}`"
-            class="tag-chip"
-          >
-            {{ item.name }}
-          </router-link>
-        </div>
-
-        <!-- Topics -->
-        <div v-else-if="activeFilter === 'topics' && results.length > 0" class="result-stack">
-          <router-link
-            v-for="item in results"
-            :key="item.id"
-            :to="`/topic/${item.id}`"
-            class="topic-card"
-          >
-            <span class="topic-hash">#</span>
-            <div class="topic-meta">
-              <span class="topic-name">{{ item.name }}</span>
-              <span v-if="item.description" class="topic-desc">{{ item.description }}</span>
-            </div>
-            <span class="topic-count">{{ item.postCount || 0 }} 动态</span>
-          </router-link>
-        </div>
-
-        <!-- All (aggregated) -->
-        <div v-else-if="activeFilter === 'all' && results.length > 0" class="result-stack">
+        <div v-if="results.length" :class="activeFilter === 'tags' ? 'tag-cloud' : 'result-stack'">
           <template v-for="item in results" :key="item.type + '-' + item.id">
-            <!-- Post -->
-            <router-link v-if="item.type === 'post'" :to="`/post/${item.id}`" class="post-card">
-              <span class="card-type-label">文章</span>
+            <router-link v-if="item.type === 'user'" :to="'/user/' + item.id" class="user-card">
+              <img
+                :src="item.avatar || defaultAvatar"
+                class="user-avatar"
+                @error="onAvatarError"
+                alt=""
+              />
+              <div class="user-meta">
+                <span class="user-display">{{ item.nickname || item.username }}</span>
+                <span class="user-handle">@{{ item.username }}</span>
+              </div>
+            </router-link>
+            <router-link
+              v-else-if="item.type === 'post'"
+              :to="'/post/' + item.id"
+              class="post-card"
+            >
+              <span v-if="activeFilter === 'all'" class="card-type-label">文章</span>
               <h3 class="post-card-title">{{ item.title }}</h3>
-              <p class="post-card-excerpt">{{ truncateText(item.summary, 140) }}</p>
+              <p class="post-card-excerpt">{{ truncateText(item.summary, 160) }}</p>
               <div class="post-card-footer">
-                <span class="post-card-author">{{ item.nickname || item.username }}</span>
+                <span class="post-card-author">{{
+                  item.nickname || item.username || item.authorName
+                }}</span>
                 <span class="post-card-dot">&middot;</span>
                 <span class="post-card-time">{{ formatRelativeTime(item.createTime) }}</span>
               </div>
             </router-link>
-            <!-- Circle -->
-            <router-link v-else-if="item.type === 'circle'" :to="`/circle/${item.id}`" class="circle-card">
-              <div class="circle-card-head">
-                <img :src="item.userAvatar || defaultAvatar" class="circle-avatar" alt="" />
-                <span class="circle-author">{{ item.userNickname || item.userUsername }}</span>
-                <span class="card-type-label">校友圈</span>
+            <article v-else-if="item.type === 'circle'" class="circle-card">
+              <router-link :to="'/circle/' + item.id">
+                <div class="circle-card-head">
+                  <img
+                    :src="item.userAvatar || defaultAvatar"
+                    class="circle-avatar"
+                    @error="onAvatarError"
+                    alt=""
+                  />
+                  <span class="circle-author">{{ item.userNickname || item.userUsername }}</span>
+                  <span v-if="activeFilter === 'all'" class="card-type-label">校友圈</span>
+                  <span class="circle-time">{{
+                    item.timeAgo || formatRelativeTime(item.createTime)
+                  }}</span>
+                </div>
+                <p class="circle-text">{{ truncateText(item.content, 200) }}</p>
+                <div v-if="item.images?.length" class="circle-img-row">
+                  <img
+                    v-for="img in item.images.slice(0, 3)"
+                    :key="img"
+                    :src="img"
+                    class="circle-thumb"
+                    alt=""
+                  />
+                </div>
+              </router-link>
+              <div v-if="item.topicNames?.length" class="circle-topic-row">
+                <template v-for="(topic, index) in item.topicNames" :key="topic">
+                  <router-link
+                    v-if="item.topicIds?.[index]"
+                    :to="'/topic/' + item.topicIds[index]"
+                    class="topic-tag"
+                    >#{{ topic }}</router-link
+                  >
+                  <span v-else class="topic-tag">#{{ topic }}</span>
+                </template>
               </div>
-              <p class="circle-text">{{ truncateText(item.content, 140) }}</p>
+            </article>
+            <router-link
+              v-else-if="item.type === 'tag'"
+              :to="'/tag/' + item.id"
+              :class="activeFilter === 'all' ? 'tag-inline-card' : 'tag-chip'"
+            >
+              <span v-if="activeFilter === 'all'" class="card-type-label">标签</span>
+              {{ item.name }}
             </router-link>
-            <!-- Tag -->
-            <router-link v-else-if="item.type === 'tag'" :to="`/tag/${item.id}`" class="tag-inline-card">
-              <span class="card-type-label">标签</span>
-              <span class="tag-chip-lg">{{ item.name }}</span>
-            </router-link>
-            <!-- Topic -->
-            <router-link v-else-if="item.type === 'topic'" :to="`/topic/${item.id}`" class="topic-card">
-              <span class="card-type-label">话题</span>
+            <router-link v-else :to="'/topic/' + item.id" class="topic-card">
+              <span v-if="activeFilter === 'all'" class="card-type-label">话题</span>
               <span class="topic-hash">#</span>
-              <span class="topic-name">{{ item.name }}</span>
-              <span v-if="item.postCount" class="topic-count">{{ item.postCount }} 动态</span>
+              <div class="topic-meta">
+                <span class="topic-name">{{ item.name }}</span>
+                <span v-if="item.description" class="topic-desc">{{ item.description }}</span>
+              </div>
+              <span class="topic-count">{{ item.postCount || 0 }} 动态</span>
             </router-link>
           </template>
         </div>
-
+        <p v-if="error" class="state-text" role="alert">{{ error }}</p>
         <!-- Load more -->
         <div v-if="hasMore" class="load-more-row">
           <button class="btn btn-secondary" @click="loadMore" :disabled="loading">
-            {{ loading ? '加载中...' : '加载更多' }}
+            {{ loading ? '加载中...' : error ? '重试加载更多' : '加载更多' }}
           </button>
         </div>
 
         <!-- No more -->
-        <p v-else-if="results.length > 0" class="state-end">已显示全部结果</p>
+        <p v-else-if="results.length > 0" class="state-end">
+          {{ activeFilter === 'all' ? '切换分类可查看更多结果' : '已显示全部结果' }}
+        </p>
 
         <!-- Empty -->
-        <div v-else class="state-block state-empty">
+        <div v-else-if="!notice" class="state-block state-empty">
           <p class="state-empty-title">没有找到相关内容</p>
           <p class="state-empty-hint">试试换个关键词，或者切换搜索类别</p>
         </div>
@@ -237,268 +217,145 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { postApi } from '../../api/post'
-import { userApi } from '../../api/user'
-import { circleApi } from '../../api/circle'
-import { tagApi } from '../../api/tag'
-import { topicApi } from '../../api/topic'
-import { formatRelativeTime, truncateText, debounce } from '../../utils'
-import { useLogger } from '../../utils/logger'
+import { computed, ref, watch, onScopeDispose } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { postApi } from '@/api/post'
+import { formatRelativeTime, truncateText } from '@/utils'
+import { safeGetItem, safeRemoveItem, safeSetItem } from '@/utils/crypto'
+import { usePagedRequest } from '@/composables/usePagedRequest'
+import { useUserStore } from '@/stores/user'
+import { filters, searchPage, type SearchFilter } from './searchResults'
 
 const route = useRoute()
-const logger = useLogger('Search')
-
-const defaultAvatar = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="24" fill="#e0e0e0"/><text x="24" y="30" text-anchor="middle" fill="#999" font-size="20" font-family="sans-serif">?</text></svg>')
-
-const onAvatarError = (e: Event) => {
-  const target = e.target as HTMLImageElement
-  if (target.src !== defaultAvatar) {
-    target.src = defaultAvatar
-  }
-}
-
+const router = useRouter()
+const userStore = useUserStore()
 const searchQuery = ref('')
-const activeFilter = ref('all')
-const results = ref<any[]>([])
-const totalResults = ref(0)
-const hasSearched = ref(false)
-const loading = ref(false)
-const error = ref('')
-const currentPage = ref(1)
-const totalPages = ref(1)
-const hasMore = ref(false)
-const pageSize = 20
+const activeFilter = ref<SearchFilter>('all')
+const {
+  rows: results,
+  error,
+  notice,
+  loading,
+  total: totalResults,
+  hasMore,
+  active: hasSearched,
+  start,
+  next: loadMore,
+  reset
+} = usePagedRequest(searchPage)
+const defaultAvatar =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><circle cx="24" cy="24" r="24" fill="#eee"/><circle cx="24" cy="17" r="8" fill="#aaa"/><path d="M9 40Q24 13 39 40" fill="#aaa"/></svg>'
+  )
+function onAvatarError(event: Event) {
+  const image = event.target as HTMLImageElement
+  if (image.src !== defaultAvatar) image.src = defaultAvatar
+}
+
+const historyKey = computed(() => 'edu_search_history:' + (userStore.userId ?? 'guest'))
 const searchHistory = ref<string[]>([])
-const maxHistoryItems = 10
+watch(
+  historyKey,
+  (key) => {
+    try {
+      const stored: unknown = JSON.parse(safeGetItem(key) ?? '[]')
+      searchHistory.value = Array.isArray(stored)
+        ? stored.filter((item): item is string => typeof item === 'string').slice(0, 10)
+        : []
+    } catch {
+      searchHistory.value = []
+    }
+  },
+  { immediate: true }
+)
+
+function updateHistory(items: string[]) {
+  searchHistory.value = items.slice(0, 10)
+  if (items.length) safeSetItem(historyKey.value, JSON.stringify(searchHistory.value))
+  else safeRemoveItem(historyKey.value)
+}
+
 const suggestions = ref<string[]>([])
-const showSuggestions = ref(false)
+const focused = ref(false)
+const showSuggestions = computed(() => focused.value && suggestions.value.length > 0)
+let revision = 0
+let timer: ReturnType<typeof setTimeout> | undefined
 
-const onSearchFocus = () => {
-  if (suggestions.value.length > 0) {
-    showSuggestions.value = true
+function focusOut(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+    focused.value = false
   }
 }
 
-const fetchSuggestions = debounce(async (...args: unknown[]) => {
-  const keyword = args[0] as string
-  if (!keyword.trim() || activeFilter.value === 'users' || activeFilter.value === 'circles' || activeFilter.value === 'tags' || activeFilter.value === 'topics') {
-    suggestions.value = []
-    showSuggestions.value = false
-    return
-  }
-  try {
-    const res = await postApi.searchSuggest(keyword)
-    suggestions.value = res.data || []
-    showSuggestions.value = suggestions.value.length > 0
-  } catch {
-    suggestions.value = []
-    showSuggestions.value = false
-  }
-}, 300)
-
-const selectSuggestion = (suggestion: string) => {
-  searchQuery.value = suggestion
-  showSuggestions.value = false
-  doSearch()
+function clearSuggestions() {
+  clearTimeout(timer)
+  revision++
+  suggestions.value = []
 }
 
-const hideSuggestions = () => {
-  setTimeout(() => { showSuggestions.value = false }, 150)
-}
-
-const filters = [
-  { label: '全部', value: 'all' },
-  { label: '文章', value: 'posts' },
-  { label: '校友圈', value: 'circles' },
-  { label: '标签', value: 'tags' },
-  { label: '话题', value: 'topics' },
-  { label: '用户', value: 'users' }
-]
-
-const doSearch = async () => {
-  if (!searchQuery.value.trim()) return
-
-  currentPage.value = 1
-  error.value = ''
-  loading.value = true
-  hasSearched.value = true
-  showSuggestions.value = false
-
-  try {
-    if (activeFilter.value === 'users') {
-      const response = await userApi.searchUsers({
-        keyword: searchQuery.value,
-        pageNum: currentPage.value,
-        pageSize: pageSize
-      })
-      const pageData = (response.data || {}) as any
-      results.value = (pageData.records || []).map((u: any) => ({ ...u, type: 'user' }))
-      totalResults.value = pageData.total || 0
-      totalPages.value = pageData.pages || 1
-      hasMore.value = currentPage.value < totalPages.value
-    } else if (activeFilter.value === 'circles') {
-      const response = await circleApi.searchPosts({
-        keyword: searchQuery.value,
-        pageNum: currentPage.value,
-        pageSize: pageSize
-      })
-      const data = (response.data || []) as unknown as any[]
-      results.value = data.map((c: any) => ({ ...c, type: 'circle' }))
-      totalResults.value = data.length
-      hasMore.value = false
-    } else if (activeFilter.value === 'tags') {
-      const response = await tagApi.searchTags(searchQuery.value)
-      const data = (response.data || []) as any[]
-      results.value = data.map((t: any) => ({ ...t, type: 'tag' }))
-      totalResults.value = data.length
-      hasMore.value = false
-    } else if (activeFilter.value === 'topics') {
-      const response = await topicApi.searchTopics(searchQuery.value)
-      const data = (response.data || []) as any[]
-      results.value = data.map((tp: any) => ({ ...tp, type: 'topic' }))
-      totalResults.value = data.length
-      hasMore.value = false
-    } else if (activeFilter.value === 'all') {
-      const [postsRes, circlesRes, tagsRes, topicsRes] = await Promise.allSettled([
-        postApi.advancedSearch({ keyword: searchQuery.value, pageNum: 1, pageSize: 10 }),
-        circleApi.searchPosts({ keyword: searchQuery.value, pageNum: 1, pageSize: 10 }),
-        tagApi.searchTags(searchQuery.value),
-        topicApi.searchTopics(searchQuery.value)
-      ])
-
-      let total = 0
-      results.value = []
-
-      if (postsRes.status === 'fulfilled' && postsRes.value.data) {
-        const posts = postsRes.value.data.records || []
-        results.value.push(...posts.map(p => ({ ...p, type: 'post' })))
-        total += postsRes.value.data.total || 0
+watch(
+  [searchQuery, activeFilter, focused],
+  ([value, filter, active]) => {
+    clearSuggestions()
+    const keyword = value.trim()
+    if (!keyword || !active || !['posts', 'all'].includes(filter)) return
+    const id = revision
+    timer = setTimeout(async () => {
+      try {
+        const { data } = await postApi.searchSuggest(keyword)
+        if (id === revision) suggestions.value = data ?? []
+      } catch {
+        // Suggestions never block an explicit search.
       }
-      if (circlesRes.status === 'fulfilled' && circlesRes.value.data) {
-        const circles = (circlesRes.value.data || []) as unknown as any[]
-        results.value.push(...circles.map((c: any) => ({ ...c, type: 'circle' })))
-        total += circles.length
-      }
-      if (tagsRes.status === 'fulfilled' && tagsRes.value.data) {
-        const tags = tagsRes.value.data || []
-        results.value.push(...tags.map(t => ({ id: t.id, name: t.name, type: 'tag' })))
-        total += tags.length
-      }
-      if (topicsRes.status === 'fulfilled' && topicsRes.value.data) {
-        const topics = topicsRes.value.data || []
-        results.value.push(...topics.map(tp => ({ ...tp, type: 'topic' })))
-        total += topics.length
-      }
+    }, 300)
+  },
+  { flush: 'sync' }
+)
+onScopeDispose(clearSuggestions)
 
-      totalResults.value = total
-      hasMore.value = false
-    } else {
-      const response = await postApi.advancedSearch({
-        keyword: searchQuery.value,
-        pageNum: currentPage.value,
-        pageSize: pageSize
-      })
-      const pageData = response.data || {}
-      results.value = (pageData.records || []).map(p => ({ ...p, type: 'post' }))
-      totalResults.value = pageData.total || 0
-      totalPages.value = pageData.pages || 1
-      hasMore.value = currentPage.value < totalPages.value
-    }
-
-    if (currentPage.value === 1 && searchQuery.value.trim()) {
-      saveSearchHistory(searchQuery.value)
-    }
-  } catch (err: any) {
-    logger.error('Search failed', { error: err.message })
-    error.value = err.response?.data?.message || '搜索失败，请稍后重试'
-  } finally {
-    loading.value = false
+async function submit(keyword: string, filter: SearchFilter) {
+  clearSuggestions()
+  if (!keyword) return reset()
+  const owner = historyKey.value
+  if ((await start({ keyword, filter })) && owner === historyKey.value) {
+    updateHistory([keyword, ...searchHistory.value.filter((item) => item !== keyword)])
   }
 }
 
-const loadMore = () => {
-  if (currentPage.value < totalPages.value) {
-    currentPage.value++
-    doSearch()
-  }
+watch(
+  [() => route.query.q, () => route.query.scope],
+  ([q, scope]) => {
+    const keyword = typeof q === 'string' ? q.trim().slice(0, 200) : ''
+    activeFilter.value = filters.find((item) => item.value === scope)?.value ?? 'all'
+    searchQuery.value = keyword
+    void submit(keyword, activeFilter.value)
+  },
+  { immediate: true }
+)
+
+function doSearch() {
+  const keyword = searchQuery.value.trim()
+  const scope = activeFilter.value === 'all' ? undefined : activeFilter.value
+  clearSuggestions()
+  if (keyword === (route.query.q ?? '') && scope === route.query.scope)
+    return submit(keyword, activeFilter.value)
+  return router.push({ name: 'Search', query: { q: keyword || undefined, scope } })
 }
 
-const setFilter = (filter: string) => {
+function setFilter(filter: SearchFilter) {
   activeFilter.value = filter
-  currentPage.value = 1
-  if (hasSearched.value) {
-    doSearch()
-  }
+  if (hasSearched.value) void doSearch()
 }
-
-const loadSearchHistory = () => {
-  try {
-    const history = localStorage.getItem('edu_search_history')
-    searchHistory.value = history ? JSON.parse(history) : []
-  } catch {
-    searchHistory.value = []
-  }
+function selectSuggestion(value: string) {
+  searchQuery.value = value
+  void doSearch()
 }
-
-const saveSearchHistory = (query: string) => {
-  if (!query.trim()) return
-  const history = searchHistory.value.filter(item => item !== query)
-  history.unshift(query)
-  if (history.length > maxHistoryItems) {
-    history.pop()
-  }
-  searchHistory.value = history
-  try {
-    localStorage.setItem('edu_search_history', JSON.stringify(history))
-  } catch {
-    // ignore
-  }
+function submitFromKeyboard(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  void doSearch()
 }
-
-const clearSearchHistory = () => {
-  searchHistory.value = []
-  try {
-    localStorage.removeItem('edu_search_history')
-  } catch {
-    // ignore
-  }
-}
-
-const removeHistoryItem = (item: string) => {
-  searchHistory.value = searchHistory.value.filter(h => h !== item)
-  try {
-    localStorage.setItem('edu_search_history', JSON.stringify(searchHistory.value))
-  } catch {
-    // ignore
-  }
-}
-
-watch(() => route.query.q, (q) => {
-  if (q) {
-    searchQuery.value = String(q)
-    currentPage.value = 1
-    results.value = []
-    doSearch()
-  }
-})
-
-watch(searchQuery, (val: string) => {
-  fetchSuggestions(val)
-})
-
-onMounted(() => {
-  if (route.query.q) {
-    searchQuery.value = String(route.query.q)
-    doSearch()
-  }
-  loadSearchHistory()
-})
-
-onUnmounted(() => {
-  fetchSuggestions.cancel()
-})
 </script>
 
 <style scoped>
@@ -543,7 +400,9 @@ onUnmounted(() => {
   font-size: var(--text-base);
   color: var(--text-muted);
   margin: 0 0 var(--spacing-xl);
-  transition: opacity var(--transition), margin var(--transition-slow);
+  transition:
+    opacity var(--transition),
+    margin var(--transition-slow);
 }
 
 .search-hero.has-results .search-subtitle {
@@ -572,7 +431,9 @@ onUnmounted(() => {
   border: 2px solid var(--border-solid);
   border-radius: var(--radius-xl);
   outline: none;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
   line-height: var(--leading-normal);
 }
 
@@ -601,7 +462,9 @@ onUnmounted(() => {
   border-radius: var(--radius-lg);
   color: white;
   cursor: pointer;
-  transition: background var(--transition), transform var(--transition);
+  transition:
+    background var(--transition),
+    transform var(--transition);
 }
 
 .search-submit:hover {
@@ -649,7 +512,9 @@ onUnmounted(() => {
 
 .dropdown-enter-active,
 .dropdown-leave-active {
-  transition: opacity var(--transition), transform var(--transition);
+  transition:
+    opacity var(--transition),
+    transform var(--transition);
 }
 
 .dropdown-enter-from,
@@ -716,7 +581,9 @@ onUnmounted(() => {
   cursor: pointer;
   padding: var(--spacing-1) var(--spacing-2);
   border-radius: var(--radius-sm);
-  transition: color var(--transition-fast), background var(--transition-fast);
+  transition:
+    color var(--transition-fast),
+    background var(--transition-fast);
 }
 
 .clear-btn:hover {
@@ -745,6 +612,16 @@ onUnmounted(() => {
   transition: all var(--transition-fast);
 }
 
+.history-chip > button {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
 .history-chip:hover {
   background: var(--primary-light);
   color: var(--primary);
@@ -757,7 +634,7 @@ onUnmounted(() => {
   transition: color var(--transition-fast);
 }
 
-.chip-x:hover {
+.history-chip > .chip-x:hover {
   color: var(--error);
 }
 
@@ -793,7 +670,9 @@ onUnmounted(() => {
   border: 1px solid var(--border-solid);
   border-radius: var(--radius-md);
   text-decoration: none;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .post-card:hover {
@@ -846,7 +725,9 @@ onUnmounted(() => {
   border: 1px solid var(--border-solid);
   border-radius: var(--radius-md);
   text-decoration: none;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .user-card:hover {
@@ -888,7 +769,9 @@ onUnmounted(() => {
   border: 1px solid var(--border-solid);
   border-radius: var(--radius-md);
   text-decoration: none;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .circle-card:hover {
@@ -1027,7 +910,9 @@ onUnmounted(() => {
   border: 1px solid var(--border-solid);
   border-radius: var(--radius-md);
   text-decoration: none;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .topic-card:hover {
@@ -1140,18 +1025,33 @@ onUnmounted(() => {
 .sk-line {
   height: 14px;
   border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-highlight) 50%, var(--skeleton-base) 75%);
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-base) 25%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 75%
+  );
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
 }
 
-.sk-w60 { width: 60%; }
-.sk-w90 { width: 90%; }
-.sk-w35 { width: 35%; }
+.sk-w60 {
+  width: 60%;
+}
+.sk-w90 {
+  width: 90%;
+}
+.sk-w35 {
+  width: 35%;
+}
 
 @keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 /* ---------- Load more ---------- */

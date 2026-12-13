@@ -20,7 +20,12 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
     /**
      * 原子性增加登录失败计数并检查是否需要锁定
      */
-    int incrementLoginFailCount(@Param("userId") Long userId, @Param("maxFailCount") int maxFailCount, @Param("lockMinutes") int lockMinutes);
+    int incrementLoginFailCount(@Param("userId") Long userId, @Param("password") String password,
+                                @Param("maxFailCount") int maxFailCount, @Param("now") LocalDateTime now,
+                                @Param("lockUntil") LocalDateTime lockUntil);
+
+    int acceptLogin(@Param("userId") Long userId, @Param("password") String password,
+                    @Param("now") LocalDateTime now);
 
     /**
      * 原子性增加粉丝数

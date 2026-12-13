@@ -1,114 +1,54 @@
-/**
- * 主题状态管理
- */
-
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
 import { STORAGE_KEY_PREFIX } from '@/constants'
 
 type ThemeMode = 'light' | 'dark' | 'system'
 
 export const useThemeStore = defineStore('theme', () => {
-  // 状态
-  const isDarkMode = ref(false)
   const theme = ref<ThemeMode>('light')
-  let mediaQuery: MediaQueryList | null = null
-  let mediaHandler: (() => void) | null = null
+  const systemDark = ref(false)
+  let media: MediaQueryList | undefined
+  const currentTheme = computed(() =>
+    theme.value === 'system' ? (systemDark.value ? 'dark' : 'light') : theme.value
+  )
+  const isDarkMode = computed(() => currentTheme.value === 'dark')
 
-  // 计算属性
-  const currentTheme = computed<'light' | 'dark'>(() => {
-    if (theme.value === 'system') {
-      return (mediaQuery || window.matchMedia('(prefers-color-scheme: dark)')).matches
-        ? 'dark'
-        : 'light'
-    }
-    return theme.value
-  })
+  function sync() {
+    systemDark.value = media?.matches ?? false
+    document.documentElement.classList.toggle('dark-mode', isDarkMode.value)
+  }
 
-  // 初始化主题
-  function initTheme(): void {
-    // 从本地存储读取主题设置
-    let savedTheme: ThemeMode = 'light'
-    try {
-      savedTheme = (localStorage.getItem(STORAGE_KEY_PREFIX + 'theme') as ThemeMode) || 'light'
-    } catch {
-      // storage unavailable
-    }
-    theme.value = savedTheme
+  function destroyTheme() {
+    media?.removeEventListener('change', sync)
+    media = undefined
+  }
 
-    // 应用主题
-    applyTheme()
-
-    // 清理旧监听器
+  function initTheme() {
     destroyTheme()
-
-    // 监听系统主题变化
-    mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaHandler = () => {
-      if (theme.value === 'system') {
-        applyTheme()
-      }
-    }
-    mediaQuery.addEventListener('change', mediaHandler)
-  }
-
-  // 清理监听器
-  function destroyTheme(): void {
-    if (mediaQuery && mediaHandler) {
-      mediaQuery.removeEventListener('change', mediaHandler)
-      mediaQuery = null
-      mediaHandler = null
-    }
-  }
-
-  // 应用主题
-  function applyTheme(): void {
-    const effectiveTheme = currentTheme.value
-    isDarkMode.value = effectiveTheme === 'dark'
-
-    if (isDarkMode.value) {
-      document.documentElement.classList.add('dark-mode')
-    } else {
-      document.documentElement.classList.remove('dark-mode')
-    }
-  }
-
-  // 切换主题
-  function toggleTheme(): void {
-    if (theme.value === 'light') {
-      theme.value = 'dark'
-    } else if (theme.value === 'dark') {
-      theme.value = 'system'
-    } else {
-      theme.value = 'light'
-    }
-
     try {
-      localStorage.setItem(STORAGE_KEY_PREFIX + 'theme', theme.value)
+      const stored = localStorage.getItem(STORAGE_KEY_PREFIX + 'theme')
+      theme.value = stored === 'system' || stored === 'dark' ? stored : 'light'
     } catch {
-      // storage unavailable
+      // Keep the in-memory preference if storage is disabled.
     }
-    applyTheme()
+    media = window.matchMedia('(prefers-color-scheme: dark)')
+    media.addEventListener('change', sync)
+    sync()
   }
 
-  // 设置主题
-  function setTheme(newTheme: ThemeMode): void {
-    theme.value = newTheme
+  function setTheme(value: ThemeMode) {
+    theme.value = value
+    sync()
     try {
-      localStorage.setItem(STORAGE_KEY_PREFIX + 'theme', theme.value)
+      localStorage.setItem(STORAGE_KEY_PREFIX + 'theme', value)
     } catch {
-      // storage unavailable
+      // The preference is still active for this session.
     }
-    applyTheme()
   }
 
-  return {
-    isDarkMode,
-    theme,
-    currentTheme,
-    initTheme,
-    destroyTheme,
-    toggleTheme,
-    setTheme
+  function toggleTheme() {
+    setTheme(theme.value === 'light' ? 'dark' : theme.value === 'dark' ? 'system' : 'light')
   }
+
+  return { theme, currentTheme, isDarkMode, initTheme, destroyTheme, setTheme, toggleTheme }
 })

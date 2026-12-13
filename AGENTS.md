@@ -7,21 +7,16 @@
 
 ## Backend: run and verify
 
-Requires JDK 21 and installed Maven; there is no Maven wrapper. Commands below run from `edu_project/`.
+Java 21 and Maven. For an application run, copy `edu_project/.env.example` to the working directory as `.env` and supply a high-entropy `ADMIN_DEFAULT_PASSWORD` on first installation. Default DB is SQLite and a persistent JWT key is generated if not explicitly supplied. For MySQL use a new isolated DB and `edu_project/schema.sql`. Runtime `.env` is read from the launch directory only; process environment/CLI take precedence.
 
 ```sh
-mvn spring-boot:run
-mvn test
-mvn test "-Dtest=AuthControllerTest"
-mvn test "-Dtest=AuthControllerTest#sendRegisterCode_Success_Returns200"
-mvn clean package -DskipTests
+python3 -B scripts/test_backend.py h2
+python3 -B scripts/test_backend.py sqlite
+mvn -f edu_project/pom.xml package -DskipTests
+python3 -B scripts/smoke_jar.py edu_project/target/campus-blog.jar
 ```
 
-- For local runtime, copy `.env.example` to `.env` and fill `JWT_SECRET` (at least 32 characters); retain the supplied JWT expiration values. The template selects `DB_TYPE=sqlite`, not MySQL. SQLite initializes from `src/main/resources/schema-sqlite.sql` and defaults to `campus_blog.db` in the working directory.
-- `config/DotenvConfig.java` parses `.env` with Java `Properties`, not shell dotenv: use unquoted values. It searches the working directory, then the user's home directory. File values become JVM properties, outranking OS environment variables; existing JVM `-D` properties win.
-- MySQL requires `DB_TYPE=mysql`, all `DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD` values, and manual initialization with `schema.sql`; startup validation requires a password of at least 8 characters. Compose sets `DB_TYPE=mysql` and initializes MySQL from `schema.sql`.
-- Tests use H2 via `src/test/resources/application.yml`, optional `application-test.yml`, and test `schema.sql`; test request paths omit `/api`. Keep `DB_TYPE` unset for H2: a runtime database selection activates `DatabaseConfig` and replaces the test datasource, even with the `test` profile.
-- Runtime API: `http://localhost:8825/api`; Knife4j: `/api/doc.html` (disabled under the `prod` profile). `/api` is the servlet context, not part of controller mappings or Spring Security matchers.
+`mvn test` does not build Vue. Packaging runs the pinned production Vue build and bundles its output. In production mode REST mappings are scoped to `/api`; existing strict security and rate-limit rules must follow that prefix. Root and explicitly listed deep links serve the packaged UI, not API fallback. Test resource configuration keeps Spring MockMvc routes unprefixed unless explicitly requested by a test.
 
 ## Backend: change boundaries
 
@@ -51,7 +46,7 @@ npm run build
 
 - `lint` auto-fixes all `src`; `format` rewrites files. Use the `*:check` scripts for non-mutating verification. `build` runs `vue-tsc --noEmit` before Vite; `type-check` is the focused check.
 - `npm test` starts watch mode; `test:run` exits. Vitest configuration lives in `vite.config.ts`, uses jsdom, and loads `src/test/setup.ts` (router/matchMedia mocks).
-- Dev runs on port 3000. `VITE_API_TARGET` controls `/api` proxying and `/uploads` → `/api/uploads` rewriting. Axios hardcodes `/api` in `src/api/index.ts`; production proxying is configured separately in `vercel.json`/the reverse proxy.
+- Dev runs on port 3000. `VITE_API_TARGET` controls `/api` proxying and `/uploads` proxying. Axios hardcodes `/api` in `src/api/index.ts`; the single-JAR production build serves Vue and API same-origin. The Vercel configuration, if used separately, is not the standard production route.
 
 ## Frontend: integration traps
 

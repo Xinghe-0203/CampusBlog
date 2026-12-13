@@ -56,7 +56,9 @@ export interface CreatePostRequest {
   content: string
   summary?: string
   coverImage?: string
+  category?: string
   tagIds?: number[]
+  tagNames?: string[]
   topicId?: number
   status?: PostStatus
 }
@@ -91,6 +93,7 @@ export interface Draft {
   coverImage?: string
   tagIds?: number[]
   tags?: Tag[]
+  tagNames?: string[]
   topicId?: number
   postId?: number
   category?: string
@@ -98,6 +101,11 @@ export interface Draft {
   updateTime?: string
   createdAt: string
   updatedAt: string
+}
+
+export interface SaveDraftInput extends CreatePostRequest {
+  draftId?: number
+  postId?: number
 }
 
 /** 文章媒体 */

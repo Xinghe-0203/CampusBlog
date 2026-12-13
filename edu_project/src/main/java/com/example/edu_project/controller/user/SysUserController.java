@@ -8,13 +8,11 @@ import com.example.edu_project.dto.auth.ChangePasswordRequest;
 import com.example.edu_project.dto.auth.UserLoginRequest;
 import com.example.edu_project.dto.user.UserProfileRequest;
 import com.example.edu_project.dto.user.UserSearchRequest;
-import com.example.edu_project.entity.SysUser;
 import com.example.edu_project.service.auth.SysUserService;
 import com.example.edu_project.utils.JwtUtils;
 import com.example.edu_project.utils.SecurityUtils;
 import com.example.edu_project.vo.user.UserLoginResponse;
 import com.example.edu_project.vo.user.UserVO;
-import io.jsonwebtoken.JwtException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -68,65 +66,28 @@ public class SysUserController {
     @Operation(summary = "用户登出")
     @PostMapping("/logout")
     public Result<Void> logout(@RequestHeader("Authorization") String authHeader) {
-        try {
-            if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                String token = authHeader.substring(7);
-                Long userId = jwtUtils.getUserIdFromToken(token);
-                if (userId != null) {
-                    jwtUtils.logoutDevice(userId, token);
-                } else {
-                    jwtUtils.revokeToken(token);
-                }
-            }
-            return Result.success("登出成功", null);
-        } catch (JwtException e) {
-            log.warn("登出失败: 无效的Token, error={}", e.getMessage());
-            throw new BusinessException(401, "无效的Token");
-        }
+        jwtUtils.logout(bearer(authHeader), false);
+        return Result.success("登出成功", null);
     }
 
-    /**
-     * 登出其他所有设备（保留当前设备）
-     */
-    @Operation(summary = "登出其他设备", description = "登出除当前设备外的所有设备")
+    @Operation(summary = "登出其他设备")
     @PostMapping("/logout-other-devices")
     public Result<Void> logoutOtherDevices(@RequestHeader("Authorization") String authHeader) {
-        try {
-            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                throw new BusinessException(400, "无效的Token");
-            }
-            String token = authHeader.substring(7);
-            Long userId = jwtUtils.getUserIdFromToken(token);
-            if (userId == null) {
-                throw new BusinessException(401, "无效的Token");
-            }
-            jwtUtils.logoutOtherDevices(userId, token);
-            return Result.success("其他设备已登出", null);
-        } catch (JwtException e) {
-            throw new BusinessException(401, "无效的Token");
-        }
+        jwtUtils.logout(bearer(authHeader), true);
+        return Result.success("其他设备已登出", null);
     }
 
-    /**
-     * 获取当前用户设备数量
-     */
-    @Operation(summary = "获取设备数量", description = "获取当前用户登录的设备数量")
+    @Operation(summary = "获取设备数量")
     @GetMapping("/devices")
-    public Result<Integer> getDeviceCount(@RequestHeader("Authorization") String authHeader) {
-        try {
-            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                throw new BusinessException(400, "无效的Token");
-            }
-            String token = authHeader.substring(7);
-            Long userId = jwtUtils.getUserIdFromToken(token);
-            if (userId == null) {
-                throw new BusinessException(401, "无效的Token");
-            }
-            int count = jwtUtils.getUserDeviceCount(userId);
-            return Result.success(count);
-        } catch (JwtException e) {
-            throw new BusinessException(401, "无效的Token");
+    public Result<Integer> getDeviceCount() {
+        return Result.success(jwtUtils.getUserDeviceCount(SecurityUtils.getCurrentUserId()));
+    }
+
+    private String bearer(String header) {
+        if (header == null || !header.startsWith("Bearer ")) {
+            throw new BusinessException(401, "请重新登录");
         }
+        return header.substring(7);
     }
 
     /**
@@ -158,51 +119,7 @@ public class SysUserController {
     @Operation(summary = "刷新Token")
     @PostMapping("/refresh")
     public Result<UserLoginResponse> refreshToken(@RequestHeader("Authorization") String authHeader) {
-        try {
-            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                throw new BusinessException(400, "无效的Token");
-            }
-            String refreshToken = authHeader.substring(7);
-
-            // 验证刷新Token
-            if (!jwtUtils.isRefreshToken(refreshToken)) {
-                throw new BusinessException(401, "无效的刷新Token");
-            }
-            if (jwtUtils.isTokenExpired(refreshToken) || jwtUtils.isTokenRevoked(refreshToken)) {
-                throw new BusinessException(401, "刷新Token已过期或已撤销");
-            }
-
-            Long userId = jwtUtils.getUserIdFromToken(refreshToken);
-            String username = jwtUtils.getUsernameFromToken(refreshToken);
-            String role = jwtUtils.getRoleFromToken(refreshToken);
-
-            SysUser currentUser = sysUserService.getById(userId);
-            if (currentUser == null) {
-                throw new BusinessException(401, "用户不存在或已注销");
-            }
-            if (currentUser.getIsDeleted() != null && currentUser.getIsDeleted() == 1) {
-                throw new BusinessException(401, "用户不存在或已注销");
-            }
-            if (currentUser.getStatus() != null && currentUser.getStatus() == 0) {
-                throw new BusinessException(403, "账号已被禁用");
-            }
-            if (currentUser.getLockUntil() != null
-                    && currentUser.getLockUntil().isAfter(java.time.LocalDateTime.now())) {
-                throw new BusinessException(403, "账号已被锁定");
-            }
-
-            jwtUtils.revokeToken(refreshToken);
-
-            String newToken = jwtUtils.generateToken(userId, username, role);
-            String newRefreshToken = jwtUtils.generateRefreshToken(userId, username, role);
-
-            UserLoginResponse response = new UserLoginResponse();
-            response.setToken(newToken);
-            response.setRefreshToken(newRefreshToken);
-            return Result.success(response);
-        } catch (JwtException e) {
-            throw new BusinessException(401, "无效的Token");
-        }
+        return Result.success(jwtUtils.refreshSession(bearer(authHeader)));
     }
 
     /**
@@ -235,7 +152,7 @@ public class SysUserController {
     @PutMapping("/profile")
     public Result<Void> updateProfile(@Valid @RequestBody UserProfileRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        sysUserService.updateUserProfile(userId, request.getNickname(), request.getBio(), request.getEmail());
+        sysUserService.updateUserProfile(userId, request.getNickname(), request.getBio());
         return Result.success("资料修改成功", null);
     }
 
@@ -266,7 +183,7 @@ public class SysUserController {
     @PutMapping("/cover-image")
     public Result<Void> updateCoverImage(@RequestParam String coverImage) {
         Long userId = SecurityUtils.getCurrentUserId();
-        validateImageUrl(coverImage, "封面图URL");
+        if (!coverImage.isBlank()) validateImageUrl(coverImage, "封面图URL");
         sysUserService.updateCoverImage(userId, coverImage);
         return Result.success("封面图修改成功", null);
     }
@@ -279,7 +196,7 @@ public class SysUserController {
             throw new BusinessException(400, fieldName + "长度不能超过2048字符");
         }
         // 允许相对路径（本地上传）和绝对URL（CDN）
-        if (url.startsWith("/")) {
+        if (url.startsWith("/") && !url.startsWith("//") && !url.contains("\\")) {
             return;
         }
         if (!url.startsWith("http://") && !url.startsWith("https://")) {

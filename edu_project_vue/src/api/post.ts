@@ -11,6 +11,7 @@ import type {
   UpdatePostRequest,
   PostListParams,
   PostSearchParams,
+  SaveDraftInput,
   Draft
 } from '@/types'
 
@@ -60,7 +61,7 @@ export const postApi = {
   /**
    * 保存草稿
    */
-  saveDraft(data: CreatePostRequest): Promise<ApiResponse<Draft>> {
+  saveDraft(data: SaveDraftInput): Promise<ApiResponse<number>> {
     return api.post('/post/draft', data)
   },
 

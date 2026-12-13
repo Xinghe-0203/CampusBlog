@@ -1,63 +1,38 @@
 package com.example.edu_project.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.edu_project.entity.BlogTrending;
+import com.example.edu_project.vo.content.HotPostVO;
+import com.example.edu_project.vo.content.HotTagVO;
+import lombok.Data;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 
-/**
- * 趋势数据Mapper接口
- */
 @Mapper
 public interface BlogTrendingMapper extends BaseMapper<BlogTrending> {
 
-    /**
-     * 根据文章ID和日期查询趋势记录
-     * @param postId 文章ID
-     * @param dateStart 日期范围开始
-     * @param dateEnd 日期范围结束
-     * @return 趋势记录列表
-     */
-    List<BlogTrending> selectByPostIdAndDate(@Param("postId") Long postId,
-                                             @Param("dateStart") LocalDateTime dateStart,
-                                             @Param("dateEnd") LocalDateTime dateEnd);
+    /** Narrow sort key for the combined board, not a post or an API response. */
+    @Data
+    class RankedItem {
+        private Integer kind;
+        private Long id;
+        private Double score;
+        private Long viewCount;
+        private Integer likeCount;
+        private Integer commentCount;
+    }
 
-    /**
-     * 批量根据文章ID和日期查询趋势记录（优化N+1问题）
-     * @param postIds 文章ID列表
-     * @param dateStart 日期范围开始
-     * @param dateEnd 日期范围结束
-     * @return 趋势记录列表
-     */
-    List<BlogTrending> selectByPostIdsAndDate(@Param("postIds") List<Long> postIds,
-                                              @Param("dateStart") LocalDateTime dateStart,
-                                              @Param("dateEnd") LocalDateTime dateEnd);
+    Page<HotPostVO> selectHotPosts(Page<HotPostVO> page, @Param("start") LocalDate start,
+                                   @Param("end") LocalDate end);
 
-    /**
-     * 获取热门文章列表（按热度评分降序）
-     * @param page 分页参数
-     * @param dateStart 日期范围开始
-     * @param dateEnd 日期范围结束
-     * @return 分页结果
-     */
-    IPage<BlogTrending> selectHotPosts(@Param("page") Page<BlogTrending> page,
-                                       @Param("dateStart") LocalDateTime dateStart,
-                                       @Param("dateEnd") LocalDateTime dateEnd);
+    Page<RankedItem> selectRanks(Page<RankedItem> page, @Param("start") LocalDate start,
+                                 @Param("end") LocalDate end);
 
-    /**
-     * 插入或更新趋势记录
-     * @param trending 趋势记录
-     */
-    void upsert(@Param("trending") BlogTrending trending);
+    List<HotTagVO> selectHotTags();
 
-    /**
-     * 获取所有文章的最新趋势数据
-     * @return 所有趋势记录
-     */
-    List<BlogTrending> selectAllLatest();
+    void upsertBatch(@Param("snapshots") List<BlogTrending> snapshots);
 }

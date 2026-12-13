@@ -1,0 +1,22 @@
+# Only build inputs. No personal settings, generated databases, media or test data.
+**
+!edu_project/
+!edu_project/pom.xml
+!edu_project/src/
+!edu_project/src/build/
+!edu_project/src/build/**
+!edu_project/src/main/
+!edu_project/src/main/**
+!edu_project_vue/
+!edu_project_vue/**
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/uploads
+**/coverage
+**/*.db*
+**/*.key
+**/*.pem
+**/.git
+**/*.log

@@ -13,8 +13,7 @@ import com.example.edu_project.utils.TimeUtils;
 import com.example.edu_project.utils.UserConverter;
 import com.example.edu_project.vo.circle.CircleCommentVO;
 import com.example.edu_project.vo.circle.CircleLikeResultVO;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DuplicateKeyException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,109 +24,45 @@ import java.util.stream.Collectors;
  * 校友圈交互服务实现 — 负责点赞、评论、转发
  */
 @Service
+@RequiredArgsConstructor
 public class CircleInteractionServiceImpl implements CircleInteractionService {
 
-    @Autowired
-    private CirclePostMapper circlePostMapper;
-
-    @Autowired
-    private CircleLikeMapper circleLikeMapper;
-
-    @Autowired
-    private CircleCommentMapper circleCommentMapper;
-
-    @Autowired
-    private CircleRepostMapper circleRepostMapper;
-
-    @Autowired
-    private SysUserMapper sysUserMapper;
-
-    @Autowired
-    private HtmlSanitizer htmlSanitizer;
-
-    @Autowired
-    private NotificationService notificationService;
-
-    @Autowired
-    private com.example.edu_project.service.social.FollowService followService;
+    private final CirclePostMapper circlePostMapper;
+    private final CircleLikeMapper circleLikeMapper;
+    private final CircleCommentMapper circleCommentMapper;
+    private final CircleRepostMapper circleRepostMapper;
+    private final SysUserMapper sysUserMapper;
+    private final HtmlSanitizer htmlSanitizer;
+    private final NotificationService notificationService;
+    private final CircleVisibility visibility;
 
     // ==================== 点赞相关方法 ====================
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public CircleLikeResultVO toggleLike(Long postId, Long userId) {
+        circlePostMapper.lockPost(postId);
+        CirclePost post = requireVisiblePost(postId, userId);
         CircleLikeResultVO result = new CircleLikeResultVO();
-
-        CirclePost post = circlePostMapper.selectById(postId);
-        if (post == null || post.getStatus() != 1) {
-            throw new BusinessException(404, "动态不存在");
-        }
-
-        if (!canViewPost(post, userId)) {
-            throw new BusinessException(403, "无权操作此动态");
-        }
-
-        LambdaQueryWrapper<CircleLike> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CircleLike::getUserId, userId)
-               .eq(CircleLike::getPostId, postId)
-               .eq(CircleLike::getIsDeleted, 0);
-
-        CircleLike existingLike = circleLikeMapper.selectOne(wrapper);
-
-        if (existingLike != null) {
-            circleLikeMapper.logicalDeleteById(existingLike.getId());
+        CircleLike existing = circleLikeMapper.selectOne(new LambdaQueryWrapper<CircleLike>()
+                .eq(CircleLike::getUserId, userId).eq(CircleLike::getPostId, postId));
+        if (existing != null) {
+            circleLikeMapper.logicalDeleteById(existing.getId());
             circlePostMapper.decrementLikeCount(postId);
             result.setAction("unlike");
         } else {
-            CircleLike newLike = new CircleLike();
-            newLike.setUserId(userId);
-            newLike.setPostId(postId);
-            try {
-                circleLikeMapper.insert(newLike);
-                circlePostMapper.incrementLikeCount(postId);
-                result.setAction("like");
-                Long postAuthorId = post.getUserId();
-                if (postAuthorId != null && !postAuthorId.equals(userId)) {
-                    notificationService.sendNotification(
-                            "LIKE",
-                            "有人赞了你的动态",
-                            "用户赞了你的动态",
-                            userId,
-                            postAuthorId,
-                            "POST",
-                            postId
-                    );
-                }
-            } catch (DuplicateKeyException e) {
-                CircleLike concurrentLike = circleLikeMapper.selectOne(wrapper);
-                if (concurrentLike != null) {
-                    circleLikeMapper.logicalDeleteById(concurrentLike.getId());
-                    circlePostMapper.decrementLikeCount(postId);
-                    result.setAction("unlike");
-                } else {
-                    try {
-                        circleLikeMapper.insert(newLike);
-                        circlePostMapper.incrementLikeCount(postId);
-                        result.setAction("like");
-                    } catch (DuplicateKeyException e2) {
-                        // 二次并发冲突：重新查询确认实际状态并执行对应操作
-                        CircleLike finalLike = circleLikeMapper.selectOne(wrapper);
-                        if (finalLike != null) {
-                            // 活跃点赞存在 → 取消点赞
-                            circleLikeMapper.logicalDeleteById(finalLike.getId());
-                            circlePostMapper.decrementLikeCount(postId);
-                            result.setAction("unlike");
-                        } else {
-                            // 无活跃点赞 → 重新插入
-                            circleLikeMapper.insert(newLike);
-                            circlePostMapper.incrementLikeCount(postId);
-                            result.setAction("like");
-                        }
-                    }
-                }
+            // 唯一键包括已软删除的记录。再次点赞必须恢复旧行，不能重试重复插入。
+            if (circleLikeMapper.restore(userId, postId) == 0) {
+                CircleLike like = new CircleLike();
+                like.setUserId(userId);
+                like.setPostId(postId);
+                circleLikeMapper.insert(like);
             }
+            circlePostMapper.incrementLikeCount(postId);
+            result.setAction("like");
+            notificationService.sendNotification("LIKE", "有人赞了你的动态", "用户赞了你的动态",
+                    userId, post.getUserId(), "CIRCLE_POST", postId);
         }
-
         CirclePost updatedPost = circlePostMapper.selectById(postId);
         result.setLikeCount(updatedPost != null ? updatedPost.getLikeCount() : 0);
         return result;
@@ -151,10 +86,8 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createComment(Long postId, String content, Long parentId, Long replyToUserId, Long userId) {
-        CirclePost post = circlePostMapper.selectById(postId);
-        if (post == null || post.getStatus() != 1) {
-            throw new BusinessException(404, "动态不存在");
-        }
+        circlePostMapper.lockPost(postId);
+        CirclePost post = requireVisiblePost(postId, userId);
 
         if (post.getAllowComment() != null && post.getAllowComment() == BooleanStatus.DISABLE.getValue()) {
             throw new BusinessException(403, "该动态禁止评论");
@@ -167,6 +100,9 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
             throw new BusinessException(400, "评论内容不能超过500字符");
         }
 
+        if (parentId == null && replyToUserId != null) {
+            throw new BusinessException(400, "回复必须指定父评论");
+        }
         if (parentId != null) {
             CircleComment parentComment = circleCommentMapper.selectById(parentId);
             if (parentComment == null || parentComment.getIsDeleted() == IsDeleted.DELETED.getValue()) {
@@ -175,9 +111,21 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
             if (!Objects.equals(parentComment.getPostId(), postId)) {
                 throw new BusinessException(400, "父评论不属于该动态");
             }
+            // 客户端将楼中楼展示为两层，回复对象可以是楼主或同楼的评论者。
+            if (replyToUserId == null) replyToUserId = parentComment.getUserId();
+            if (!Objects.equals(replyToUserId, parentComment.getUserId())
+                    && !circleCommentMapper.exists(new LambdaQueryWrapper<CircleComment>()
+                    .eq(CircleComment::getPostId, postId)
+                    .eq(CircleComment::getParentId, parentId)
+                    .eq(CircleComment::getUserId, replyToUserId))) {
+                throw new BusinessException(400, "回复对象不属于该讨论");
+            }
         }
 
         String sanitizedContent = htmlSanitizer.sanitizePlainText(content);
+        if (sanitizedContent == null || sanitizedContent.isBlank()) {
+            throw new BusinessException(400, "评论内容不能为空");
+        }
 
         CircleComment comment = new CircleComment();
         comment.setPostId(postId);
@@ -191,58 +139,43 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
 
         circlePostMapper.incrementCommentCount(postId);
 
-        Long postAuthorId = post.getUserId();
-        if (postAuthorId != null && !postAuthorId.equals(userId)) {
-            notificationService.sendNotification(
-                    "COMMENT",
-                    "有人评论了你的动态",
-                    "用户评论了你的动态",
-                    userId,
-                    postAuthorId,
-                    "POST",
-                    postId
-            );
+        Long recipient = parentId == null ? post.getUserId() : replyToUserId;
+        if (recipient != null && !recipient.equals(userId) && visibility.mayRead(post, recipient)) {
+            boolean reply = parentId != null;
+            notificationService.sendNotification(reply ? "REPLY" : "COMMENT",
+                    reply ? "有人回复了你的评论" : "有人评论了你的动态",
+                    reply ? "用户回复了你的评论" : "用户评论了你的动态",
+                    userId, recipient, "CIRCLE_POST", postId);
         }
-
         return comment.getId();
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<CircleCommentVO> getComments(Long postId, Long currentUserId) {
-        CirclePost post = circlePostMapper.selectById(postId);
-        if (post == null || post.getStatus() != 1) {
-            throw new BusinessException(404, "动态不存在");
-        }
-        if (!canViewPost(post, currentUserId)) {
-            throw new BusinessException(403, "无权查看此动态的评论");
-        }
+        requireVisiblePost(postId, currentUserId);
 
         LambdaQueryWrapper<CircleComment> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(CircleComment::getPostId, postId)
                .eq(CircleComment::getIsDeleted, 0)
-               .orderByAsc(CircleComment::getCreateTime);
+               .orderByAsc(CircleComment::getCreateTime, CircleComment::getId);
         List<CircleComment> comments = circleCommentMapper.selectList(wrapper);
 
         if (comments.isEmpty()) {
             return Collections.emptyList();
         }
 
-        List<Long> userIds = comments.stream()
-                .map(CircleComment::getUserId)
-                .distinct()
-                .collect(Collectors.toList());
-
-        List<Long> replyToUserIds = comments.stream()
-                .map(CircleComment::getReplyToUserId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .collect(Collectors.toList());
-        userIds.addAll(replyToUserIds);
-
-        List<SysUser> users = sysUserMapper.selectBatchIds(userIds);
-        Map<Long, SysUser> userMap = users.stream()
-                .collect(Collectors.toMap(SysUser::getId, u -> u, (a, b) -> a));
+        Set<Long> participants = new LinkedHashSet<>();
+        comments.forEach(comment -> {
+            participants.add(comment.getUserId());
+            if (comment.getReplyToUserId() != null) participants.add(comment.getReplyToUserId());
+        });
+        List<Long> ids = new ArrayList<>(participants);
+        Map<Long, SysUser> userMap = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += 400) {
+            sysUserMapper.selectBatchIds(ids.subList(i, Math.min(i + 400, ids.size())))
+                    .forEach(user -> userMap.put(user.getId(), user));
+        }
 
         List<CircleCommentVO> commentVOs = comments.stream()
                 .map(comment -> convertToCommentVO(comment, userMap))
@@ -272,6 +205,7 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteComment(Long commentId, Long userId) {
+        circlePostMapper.lockForComment(commentId);
         CircleComment comment = circleCommentMapper.selectById(commentId);
         if (comment == null || comment.getIsDeleted() == IsDeleted.DELETED.getValue()) {
             throw new BusinessException(404, "评论不存在");
@@ -281,13 +215,12 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
             throw new BusinessException(403, "无权删除此评论");
         }
 
-        List<Long> commentIdsToDelete = new ArrayList<>();
-        commentIdsToDelete.add(commentId);
-        collectChildCommentIdsBatch(comment.getPostId(), commentIdsToDelete);
-
-        circleCommentMapper.deleteBatchIds(commentIdsToDelete);
-
-        circlePostMapper.decrementCommentCount(comment.getPostId(), commentIdsToDelete.size());
+        List<Long> ids = descendantIds(comment.getPostId(), commentId);
+        int removed = 0;
+        for (int start = 0; start < ids.size(); start += 400) {
+            removed += circleCommentMapper.deleteByIds(ids.subList(start, Math.min(start + 400, ids.size())));
+        }
+        if (removed > 0) circlePostMapper.decrementCommentCount(comment.getPostId(), removed);
     }
 
     // ==================== 转发相关方法 ====================
@@ -295,6 +228,10 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long repostPost(Long originalPostId, String content, Long userId) {
+        if (content != null && content.length() > 2000) {
+            throw new BusinessException(400, "动态内容不能超过2000字符");
+        }
+        circlePostMapper.lockPost(originalPostId);
         CirclePost originalPost = circlePostMapper.selectById(originalPostId);
         if (originalPost == null || originalPost.getStatus() != 1) {
             throw new BusinessException(404, "原动态不存在");
@@ -304,7 +241,7 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
             throw new BusinessException(403, "该动态禁止转发");
         }
 
-        if (!canViewPost(originalPost, userId)) {
+        if (!visibility.mayRead(originalPost, userId)) {
             throw new BusinessException(403, "无权转发此动态");
         }
 
@@ -322,7 +259,7 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
         newPost.setViewCount(0L);
         newPost.setIsTop(0);
         newPost.setStatus(1);
-        newPost.setVisibility(0);
+        newPost.setVisibility(Objects.requireNonNullElse(originalPost.getVisibility(), 0));
         newPost.setAllowComment(originalPost.getAllowComment());
         newPost.setAllowRepost(originalPost.getAllowRepost());
 
@@ -344,7 +281,7 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
                     "用户转发了你的动态",
                     userId,
                     originalAuthorId,
-                    "POST",
+                    "CIRCLE_POST",
                     originalPostId
             );
         }
@@ -367,63 +304,32 @@ public class CircleInteractionServiceImpl implements CircleInteractionService {
 
     // ==================== 私有辅助方法 ====================
 
-    private boolean canViewPost(CirclePost post, Long currentUserId) {
-        if (currentUserId != null && post.getUserId() != null && post.getUserId().equals(currentUserId)) {
-            return true;
+    private CirclePost requireVisiblePost(Long postId, Long viewer) {
+        CirclePost post = circlePostMapper.selectById(postId);
+        if (post == null || !Objects.equals(post.getStatus(), 1)) {
+            throw new BusinessException(404, "动态不存在");
         }
-
-        if (post.getVisibility() == null || post.getVisibility() == com.example.edu_project.common.enums.Visibility.PUBLIC.getValue()) {
-            return true;
-        }
-
-        if (post.getVisibility() == com.example.edu_project.common.enums.Visibility.FOLLOWERS.getValue()) {
-            if (currentUserId == null) {
-                return false;
-            }
-            return followService.isFollowing(post.getUserId(), currentUserId);
-        }
-
-        return false;
+        if (!visibility.mayRead(post, viewer)) throw new BusinessException(403, "无权访问此动态");
+        return post;
     }
 
-    private static final int MAX_RECURSION_DEPTH = 100;
-
-    private void collectChildCommentIdsBatch(Long postId, List<Long> result) {
-        LambdaQueryWrapper<CircleComment> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CircleComment::getPostId, postId)
-               .eq(CircleComment::getIsDeleted, 0);
-        List<CircleComment> allComments = circleCommentMapper.selectList(wrapper);
-
-        Map<Long, List<CircleComment>> childrenMap = allComments.stream()
-                .collect(Collectors.groupingBy(CircleComment::getParentId));
-
-        Deque<Long> stack = new ArrayDeque<>();
-        List<Long> initialRoots = new ArrayList<>(result);
-        for (Long rootId : initialRoots) {
-            stack.push(rootId);
+    private List<Long> descendantIds(Long postId, Long rootId) {
+        List<CircleComment> replies = circleCommentMapper.selectList(new LambdaQueryWrapper<CircleComment>()
+                .select(CircleComment::getId, CircleComment::getParentId)
+                .eq(CircleComment::getPostId, postId).isNotNull(CircleComment::getParentId));
+        Map<Long, List<Long>> children = new HashMap<>();
+        for (CircleComment reply : replies) {
+            children.computeIfAbsent(reply.getParentId(), ignored -> new ArrayList<>()).add(reply.getId());
         }
-
-        int depth = 0;
-        while (!stack.isEmpty() && depth <= MAX_RECURSION_DEPTH) {
-            int levelSize = stack.size();
-            for (int i = 0; i < levelSize; i++) {
-                Long parentId = stack.pop();
-                List<CircleComment> children = childrenMap.get(parentId);
-                if (children != null) {
-                    for (CircleComment child : children) {
-                        if (child.getIsDeleted() == IsDeleted.NORMAL.getValue()) {
-                            result.add(child.getId());
-                            stack.push(child.getId());
-                        }
-                    }
-                }
-            }
-            depth++;
+        // 迭代遍历，无需递归深度上限，保留同一动态其他根评论。
+        Set<Long> visited = new LinkedHashSet<>();
+        Deque<Long> queue = new ArrayDeque<>();
+        queue.add(rootId);
+        while (!queue.isEmpty()) {
+            Long id = queue.removeFirst();
+            if (visited.add(id)) queue.addAll(children.getOrDefault(id, List.of()));
         }
-
-        if (depth > MAX_RECURSION_DEPTH) {
-            throw new BusinessException(400, "评论层级过深");
-        }
+        return new ArrayList<>(visited);
     }
 
     private CircleCommentVO convertToCommentVO(CircleComment comment, Map<Long, SysUser> userMap) {

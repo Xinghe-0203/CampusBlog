@@ -39,3 +39,15 @@ node_modules/
 .gstack/
 .omc/
 .idea
+
+# Python test tooling
+__pycache__/
+*.py[cod]
+
+# Local application data, sidecars and generated secrets
+**/.campus-blog/
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3

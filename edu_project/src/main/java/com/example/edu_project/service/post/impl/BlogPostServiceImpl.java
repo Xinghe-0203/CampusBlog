@@ -16,13 +16,13 @@ import com.example.edu_project.dto.post.SaveDraftRequest;
 import com.example.edu_project.entity.*;
 import com.example.edu_project.mapper.*;
 import com.example.edu_project.service.post.BlogPostService;
-import com.example.edu_project.service.content.TopicService;
 import com.example.edu_project.service.content.TrendingService;
 import com.example.edu_project.service.post.BlogTagService;
 import com.example.edu_project.service.post.PostInteractionService;
 import com.example.edu_project.service.post.PostQueryService;
 import com.example.edu_project.service.social.NotificationService;
 import com.example.edu_project.utils.HtmlSanitizer;
+import com.example.edu_project.utils.SecurityUtils;
 import com.example.edu_project.vo.post.PostDetailResponse;
 import com.example.edu_project.vo.post.PostListResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +35,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.LinkedHashSet;
 import java.util.stream.Collectors;
 
 /**
@@ -50,9 +51,6 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
 
     @Autowired
     private BlogTagMapper blogTagMapper;
-
-    @Autowired
-    private SysUserMapper sysUserMapper;
 
     @Autowired
     private BlogCommentMapper blogCommentMapper;
@@ -77,9 +75,6 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
 
     @Autowired
     private BlogTagService blogTagService;
-
-    @Autowired
-    private TopicService topicService;
 
     @Autowired
     private TopicMapper topicMapper;
@@ -108,61 +103,73 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
     // ==================== 核心 CRUD ====================
 
     @Override
-    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE}, allEntries = true)
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public Long createPost(PostCreateRequest request, Long userId, boolean isAdmin) {
         validatePostRequest(request);
 
-        String sanitizedTitle = htmlSanitizer.sanitizeRichText(request.getTitle());
-        String sanitizedSummary = htmlSanitizer.sanitizeRichText(request.getSummary());
-        String sanitizedContent = htmlSanitizer.sanitizeMarkdown(request.getContent());
-
-        List<Long> tagIds = resolveTagIds(request.getTagIds(), request.getTagNames());
-        if (tagIds != null && !tagIds.isEmpty()) {
-            validateTagIds(tagIds);
-        }
-
         BlogPost post = new BlogPost();
         post.setUserId(userId);
-        post.setTitle(sanitizedTitle);
-        post.setSummary(sanitizedSummary);
-        post.setContent(sanitizedContent);
-        post.setCategory(request.getCategory() != null ? htmlSanitizer.sanitizePlainText(request.getCategory()) : "默认分类");
+        post.setStatus(PostStatus.PUBLISHED.getValue());
         post.setViewCount(0L);
         post.setLikeCount(0);
         post.setCommentCount(0);
         post.setCollectCount(0);
-        post.setStatus(PostStatus.PUBLISHED.getValue());
-        post.setCoverUrl(request.getCoverImage());
-        if (request.getTopicIds() != null && !request.getTopicIds().isEmpty()) {
-            post.setTopicIds(cn.hutool.json.JSONUtil.toJsonStr(request.getTopicIds()));
-        }
-
+        post.setShareCount(0);
+        Set<Long> topics = prepareContent(post, request);
+        List<Long> tags = resolveTagIds(request.getTagIds(), request.getTagNames());
         this.save(post);
-
-        if (tagIds != null && !tagIds.isEmpty()) {
-            savePostTags(post.getId(), tagIds);
-        }
-
-        // 更新关联话题的计数
-        if (post.getTopicIds() != null && !post.getTopicIds().isEmpty()) {
-            for (Long topicId : parseTopicIds(post.getTopicIds())) {
-                topicMapper.incrementPostCount(topicId);
-            }
-        }
-
-        log.info("文章创建成功: postId={}, userId={}, title={}", post.getId(), userId, post.getTitle());
+        savePostTags(post.getId(), tags);
+        updateTopics(Set.of(), topics);
         return post.getId();
     }
 
+    private Set<Long> prepareContent(BlogPost post, PostCreateRequest request) {
+        post.setTitle(htmlSanitizer.sanitizeRichText(request.getTitle()));
+        post.setSummary(htmlSanitizer.sanitizeRichText(request.getSummary()));
+        post.setContent(htmlSanitizer.sanitizeMarkdown(request.getContent()));
+        if (request.getCategory() != null) post.setCategory(htmlSanitizer.sanitizePlainText(request.getCategory()));
+        if (post.getCategory() == null) post.setCategory("默认分类");
+        post.setCoverUrl(request.getCoverImage());
+        if (post.getTitle().isBlank() || post.getTitle().length() > 200
+                || (post.getSummary() != null && post.getSummary().length() > 500)
+                || post.getCategory().length() > 50 || (post.getCoverUrl() != null && post.getCoverUrl().length() > 500)) {
+            throw new BusinessException(400, "文章标题、摘要、分类或封面格式不正确");
+        }
+        Set<Long> topics = new LinkedHashSet<>();
+        if (request.getTopicIds() != null) topics.addAll(request.getTopicIds());
+        if (!topics.isEmpty() && (topics.contains(null) || topics.size() > 20
+                || topicMapper.selectCount(new LambdaQueryWrapper<Topic>().in(Topic::getId, topics)
+                .eq(Topic::getStatus, 1)) != topics.size())) {
+            throw new BusinessException(400, "请选择有效的话题");
+        }
+        post.setTopicIds(topics.isEmpty() ? null : cn.hutool.json.JSONUtil.toJsonStr(topics));
+        return topics;
+    }
+
+    private void updateTopics(Set<Long> before, Set<Long> after) {
+        before.stream().filter(id -> !after.contains(id)).sorted().forEach(topicMapper::decrementPostCount);
+        after.stream().filter(id -> !before.contains(id)).sorted().forEach(topicMapper::incrementPostCount);
+    }
+
+    private BlogPost requireLiveForChange(Long postId) {
+        baseMapper.lockForChange(postId);
+        BlogPost post = this.getById(postId);
+        if (post == null || Objects.equals(post.getIsDeleted(), IsDeleted.DELETED.getValue())) {
+            throw new BusinessException(404, "文章不存在");
+        }
+        return post;
+    }
+
     @Override
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public Long createPost(PostCreateRequest request, Long userId) {
         return createPost(request, userId, false);
     }
 
     @Override
-    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE}, allEntries = true)
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void updatePost(PostCreateRequest request, Long userId, boolean isAdmin) {
         if (request.getId() == null) {
@@ -174,116 +181,59 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
             throw new BusinessException(401, "用户未登录");
         }
 
-        String sanitizedTitle = htmlSanitizer.sanitizeRichText(request.getTitle());
-        String sanitizedSummary = htmlSanitizer.sanitizeRichText(request.getSummary());
-        String sanitizedContent = htmlSanitizer.sanitizeMarkdown(request.getContent());
-
-        List<Long> tagIds = resolveTagIds(request.getTagIds(), request.getTagNames());
-        if (tagIds != null && !tagIds.isEmpty()) {
-            validateTagIds(tagIds);
-        }
-
-        BlogPost post = this.getById(request.getId());
-        if (post == null) {
-            throw new BusinessException(404, "文章不存在");
-        }
+        BlogPost post = requireLiveForChange(request.getId());
         if (!Objects.equals(userId, post.getUserId()) && !isAdmin) {
             throw new BusinessException(403, "无权修改此文章");
         }
+        Set<Long> oldTopics = parseTopicIds(post.getTopicIds());
+        Set<Long> newTopics = prepareContent(post, request);
+        List<Long> tags = resolveTagIds(request.getTagIds(), request.getTagNames());
 
-        post.setTitle(sanitizedTitle);
-        post.setSummary(sanitizedSummary);
-        post.setContent(sanitizedContent);
-        if (request.getCategory() != null) {
-            post.setCategory(htmlSanitizer.sanitizePlainText(request.getCategory()));
-        }
-        post.setCoverUrl(request.getCoverImage());
-
-        // 计算话题变更并更新计数
-        Set<Long> oldTopicIds = parseTopicIds(post.getTopicIds());
-        Set<Long> newTopicIds;
-        if (request.getTopicIds() != null && !request.getTopicIds().isEmpty()) {
-            post.setTopicIds(cn.hutool.json.JSONUtil.toJsonStr(request.getTopicIds()));
-            newTopicIds = new java.util.HashSet<>(request.getTopicIds());
-        } else {
-            post.setTopicIds(null);
-            newTopicIds = java.util.Collections.emptySet();
-        }
-        // 减少被移除的话题计数
-        for (Long tid : oldTopicIds) {
-            if (!newTopicIds.contains(tid)) {
-                topicMapper.decrementPostCount(tid);
-            }
-        }
-        // 增加新增的话题计数
-        for (Long tid : newTopicIds) {
-            if (!oldTopicIds.contains(tid)) {
-                topicMapper.incrementPostCount(tid);
-            }
-        }
-
-        if (post.getStatus() == null) {
-            post.setStatus(PostStatus.PUBLISHED.getValue());
-        }
-
-        this.updateById(post);
-
-        LambdaQueryWrapper<BlogPostTag> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogPostTag::getPostId, post.getId());
-        blogPostTagMapper.delete(wrapper);
-
-        if (tagIds != null && !tagIds.isEmpty()) {
-            savePostTags(post.getId(), tagIds);
-        }
+        // Editorial updates must not overwrite concurrent counters or moderation fields.
+        // Explicit SETs are also necessary when an author clears a nullable field.
+        baseMapper.update(null, new LambdaUpdateWrapper<BlogPost>()
+                .eq(BlogPost::getId, post.getId())
+                .set(BlogPost::getTitle, post.getTitle())
+                .set(BlogPost::getSummary, post.getSummary())
+                .set(BlogPost::getContent, post.getContent())
+                .set(BlogPost::getCategory, post.getCategory())
+                .set(BlogPost::getCoverUrl, post.getCoverUrl())
+                .set(BlogPost::getTopicIds, post.getTopicIds())
+                .set(BlogPost::getUpdateTime, LocalDateTime.now()));
+        if (Objects.equals(post.getStatus(), PostStatus.PUBLISHED.getValue())) updateTopics(oldTopics, newTopics);
+        blogPostTagMapper.clearMemberships(post.getId());
+        savePostTags(post.getId(), tags);
     }
 
     @Override
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void updatePost(PostCreateRequest request, Long userId) {
         updatePost(request, userId, false);
     }
 
     @Override
-    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.CATEGORY_CACHE}, allEntries = true)
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void deletePost(Long postId, Long userId, boolean isAdmin) {
-        BlogPost post = this.getById(postId);
-        if (post == null) {
-            throw new BusinessException(404, "文章不存在");
-        }
-        if (post.getIsDeleted() != null && post.getIsDeleted() == IsDeleted.DELETED.getValue()) {
-            throw new BusinessException(404, "文章不存在");
-        }
-        if (!Objects.equals(userId, post.getUserId()) && !isAdmin) {
+        BlogPost post = requireLiveForChange(postId);
+        if (userId == null || (!Objects.equals(userId, post.getUserId()) && !isAdmin)) {
             throw new BusinessException(403, "无权删除此文章");
         }
-
-        this.removeById(postId);
-
-        // 清理点赞和收藏记录，并重置计数
-        blogLikeMapper.update(null, new LambdaUpdateWrapper<BlogLike>()
-                .eq(BlogLike::getPostId, postId)
-                .set(BlogLike::getIsDeleted, 1));
-        blogCollectMapper.update(null, new LambdaUpdateWrapper<BlogCollect>()
-                .eq(BlogCollect::getPostId, postId)
-                .set(BlogCollect::getIsDeleted, 1));
-        this.update().set("like_count", 0).set("collect_count", 0).eq("id", postId).update();
-
-        LambdaQueryWrapper<BlogPostTag> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogPostTag::getPostId, postId);
-        blogPostTagMapper.delete(wrapper);
-
-        // 更新关联话题的计数
-        if (post.getTopicIds() != null && !post.getTopicIds().isEmpty()) {
-            for (Long topicId : parseTopicIds(post.getTopicIds())) {
-                topicMapper.decrementPostCount(topicId);
-            }
+        baseMapper.update(null, new LambdaUpdateWrapper<BlogPost>().eq(BlogPost::getId, postId)
+                .set(BlogPost::getIsDeleted, 1).set(BlogPost::getLikeCount, 0)
+                .set(BlogPost::getCollectCount, 0).set(BlogPost::getCommentCount, 0));
+        blogCommentMapper.delete(new LambdaQueryWrapper<BlogComment>().eq(BlogComment::getPostId, postId));
+        blogLikeMapper.delete(new LambdaQueryWrapper<BlogLike>().eq(BlogLike::getPostId, postId));
+        blogCollectMapper.delete(new LambdaQueryWrapper<BlogCollect>().eq(BlogCollect::getPostId, postId));
+        blogPostTagMapper.delete(new LambdaQueryWrapper<BlogPostTag>().eq(BlogPostTag::getPostId, postId));
+        if (Objects.equals(post.getStatus(), PostStatus.PUBLISHED.getValue())) {
+            updateTopics(parseTopicIds(post.getTopicIds()), Set.of());
         }
-
-        log.info("文章删除成功: postId={}, userId={}, title={}", postId, userId, post.getTitle());
     }
 
     @Override
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void deletePost(Long postId, Long userId) {
         deletePost(postId, userId, false);
@@ -294,75 +244,52 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long saveDraft(Long userId, SaveDraftRequest request) {
-        String sanitizedTitle = request.getTitle() != null ? htmlSanitizer.sanitizeRichText(request.getTitle()) : null;
-        String sanitizedSummary = request.getSummary() != null ? htmlSanitizer.sanitizeRichText(request.getSummary()) : null;
-        String sanitizedContent = request.getContent() != null ? htmlSanitizer.sanitizeMarkdown(request.getContent()) : null;
-        String sanitizedCategory = request.getCategory() != null ? htmlSanitizer.sanitizePlainText(request.getCategory()) : null;
-        String sanitizedCoverImage = request.getCoverImage() != null ? htmlSanitizer.sanitizePlainText(request.getCoverImage()) : null;
-
-        List<Long> mergedTagIds = resolveTagIds(request.getTagIds(), request.getTagNames());
-        if (mergedTagIds != null && !mergedTagIds.isEmpty()) {
-            validateTagIds(mergedTagIds);
-        }
-
-        String tagIdsStr = null;
-        if (mergedTagIds != null && !mergedTagIds.isEmpty()) {
-            tagIdsStr = mergedTagIds.stream()
-                    .map(String::valueOf)
-                    .collect(Collectors.joining(","));
-        }
-
-        if (request.getDraftId() != null) {
-            BlogDraft targetDraft = blogDraftMapper.selectById(request.getDraftId());
-            if (targetDraft == null) {
-                throw new BusinessException(404, "草稿不存在");
-            }
-            if (!Objects.equals(userId, targetDraft.getUserId())) {
-                throw new BusinessException(403, "无权修改此草稿");
-            }
-            targetDraft.setTitle(sanitizedTitle);
-            targetDraft.setContent(sanitizedContent);
-            targetDraft.setSummary(sanitizedSummary);
-            targetDraft.setCategory(sanitizedCategory);
-            targetDraft.setTagIds(tagIdsStr);
-            targetDraft.setCoverImage(sanitizedCoverImage);
-            targetDraft.setPostId(request.getPostId());
-            targetDraft.setTopicId(request.getTopicId());
-            blogDraftMapper.updateById(targetDraft);
-            return targetDraft.getId();
-        }
-
+        if (userId == null) throw new BusinessException(401, "用户未登录");
+        // Lock before looking up any draft, so concurrent autosaves of an article
+        // resolve to the same snapshot and only the editor can associate it.
         if (request.getPostId() != null) {
-            LambdaQueryWrapper<BlogDraft> postWrapper = new LambdaQueryWrapper<>();
-            postWrapper.eq(BlogDraft::getUserId, userId)
-                    .eq(BlogDraft::getPostId, request.getPostId());
-            BlogDraft existingByPost = blogDraftMapper.selectOne(postWrapper);
-            if (existingByPost != null) {
-                existingByPost.setTitle(sanitizedTitle);
-                existingByPost.setContent(sanitizedContent);
-                existingByPost.setSummary(sanitizedSummary);
-                existingByPost.setCategory(sanitizedCategory);
-                existingByPost.setTagIds(tagIdsStr);
-                existingByPost.setCoverImage(sanitizedCoverImage);
-                existingByPost.setPostId(request.getPostId());
-                existingByPost.setTopicId(request.getTopicId());
-                blogDraftMapper.updateById(existingByPost);
-                return existingByPost.getId();
+            BlogPost source = requireLiveForChange(request.getPostId());
+            if (!userId.equals(source.getUserId()) && !SecurityUtils.isCurrentUserAdmin()) {
+                throw new BusinessException(403, "无权修改此文章");
             }
         }
+        Long target = request.getDraftId();
+        if (target != null) {
+            BlogDraft existing = blogDraftMapper.selectById(target);
+            if (existing == null) throw new BusinessException(404, "草稿不存在");
+            if (!userId.equals(existing.getUserId())) throw new BusinessException(403, "无权修改此草稿");
+        } else if (request.getPostId() != null) {
+            BlogDraft existing = blogDraftMapper.selectOne(new LambdaQueryWrapper<BlogDraft>()
+                    .select(BlogDraft::getId).eq(BlogDraft::getUserId, userId)
+                    .eq(BlogDraft::getPostId, request.getPostId())
+                    .orderByDesc(BlogDraft::getUpdateTime, BlogDraft::getId).last("LIMIT 1"));
+            if (existing != null) target = existing.getId();
+        }
 
+        List<Long> tags = resolveTagIds(request.getTagIds(), request.getTagNames());
         BlogDraft draft = new BlogDraft();
         draft.setUserId(userId);
-        draft.setTitle(sanitizedTitle);
-        draft.setContent(sanitizedContent);
-        draft.setSummary(sanitizedSummary);
-        draft.setCategory(sanitizedCategory);
-        draft.setTagIds(tagIdsStr);
-        draft.setCoverImage(sanitizedCoverImage);
-        draft.setPostId(request.getPostId());
+        draft.setTitle(htmlSanitizer.sanitizeRichText(request.getTitle()));
+        draft.setContent(htmlSanitizer.sanitizeMarkdown(request.getContent()));
+        draft.setSummary(htmlSanitizer.sanitizeRichText(request.getSummary()));
+        draft.setCategory(htmlSanitizer.sanitizePlainText(request.getCategory()));
+        draft.setCoverImage(htmlSanitizer.sanitizePlainText(request.getCoverImage()));
+        draft.setTagIds(tags.isEmpty() ? null : tags.stream().map(String::valueOf).collect(Collectors.joining(",")));
         draft.setTopicId(request.getTopicId());
-        blogDraftMapper.insert(draft);
-        return draft.getId();
+        draft.setPostId(request.getPostId());
+        if (target == null) {
+            blogDraftMapper.insert(draft);
+            return draft.getId();
+        }
+        int changed = blogDraftMapper.update(null, new LambdaUpdateWrapper<BlogDraft>()
+                .eq(BlogDraft::getId, target).eq(BlogDraft::getUserId, userId)
+                .set(BlogDraft::getTitle, draft.getTitle()).set(BlogDraft::getContent, draft.getContent())
+                .set(BlogDraft::getSummary, draft.getSummary()).set(BlogDraft::getCategory, draft.getCategory())
+                .set(BlogDraft::getCoverImage, draft.getCoverImage()).set(BlogDraft::getTagIds, draft.getTagIds())
+                .set(BlogDraft::getTopicId, draft.getTopicId()).set(BlogDraft::getPostId, draft.getPostId())
+                .set(BlogDraft::getUpdateTime, LocalDateTime.now()));
+        if (changed != 1) throw new BusinessException(409, "草稿已被删除，请另存");
+        return target;
     }
 
     @Override
@@ -388,67 +315,33 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
     // ==================== 管理员操作 ====================
 
     @Override
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void adminDeletePost(Long postId, Long adminId) {
-        BlogPost post = this.getById(postId);
-        if (post == null) {
-            throw new BusinessException(404, "文章不存在");
+        deletePost(postId, adminId, true);
+    }
+
+    private BlogPost reviewPending(Long postId, Long reviewerId, PostStatus decision, String reason) {
+        BlogPost post = requireLiveForChange(postId);
+        if (!Objects.equals(post.getStatus(), PostStatus.PENDING_REVIEW.getValue())) {
+            throw new BusinessException(400, "文章不在待审核状态");
         }
-        if (post.getIsDeleted() != null && post.getIsDeleted() == IsDeleted.DELETED.getValue()) {
-            throw new BusinessException(404, "文章不存在");
-        }
-
-        this.update().set("is_deleted", 1).eq("id", postId).update();
-
-        LambdaQueryWrapper<BlogPostTag> tagWrapper = new LambdaQueryWrapper<>();
-        tagWrapper.eq(BlogPostTag::getPostId, postId);
-        blogPostTagMapper.delete(tagWrapper);
-
-        blogCommentMapper.update(null, new LambdaUpdateWrapper<BlogComment>()
-                .eq(BlogComment::getPostId, postId)
-                .set(BlogComment::getIsDeleted, 1));
-
-        blogLikeMapper.update(null, new LambdaUpdateWrapper<BlogLike>()
-                .eq(BlogLike::getPostId, postId)
-                .set(BlogLike::getIsDeleted, 1));
-
-        blogCollectMapper.update(null, new LambdaUpdateWrapper<BlogCollect>()
-                .eq(BlogCollect::getPostId, postId)
-                .set(BlogCollect::getIsDeleted, 1));
-
-        // 重置文章的点赞和收藏计数
-        this.update().set("like_count", 0).set("collect_count", 0).eq("id", postId).update();
-
-        // 更新关联话题的计数
-        if (post.getTopicIds() != null && !post.getTopicIds().isEmpty()) {
-            for (Long topicId : parseTopicIds(post.getTopicIds())) {
-                topicMapper.decrementPostCount(topicId);
-            }
-        }
-
-        log.info("管理员删除文章: postId={}, adminId={}, title={}", postId, adminId, post.getTitle());
+        LocalDateTime now = LocalDateTime.now();
+        int changed = baseMapper.update(null, new LambdaUpdateWrapper<BlogPost>()
+                .eq(BlogPost::getId, postId).eq(BlogPost::getStatus, PostStatus.PENDING_REVIEW.getValue())
+                .set(BlogPost::getStatus, decision.getValue()).set(BlogPost::getReviewerId, reviewerId)
+                .set(BlogPost::getReviewTime, now).set(BlogPost::getRejectReason, reason)
+                .set(BlogPost::getUpdateTime, now));
+        if (changed != 1) throw new BusinessException(409, "文章状态已改变，请刷新");
+        return post;
     }
 
     @Override
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void approvePost(Long postId, Long reviewerId) {
-        BlogPost post = this.getById(postId);
-        if (post == null) {
-            throw new BusinessException(404, "文章不存在");
-        }
-        if (post.getIsDeleted() != null && post.getIsDeleted() == IsDeleted.DELETED.getValue()) {
-            throw new BusinessException(404, "文章不存在");
-        }
-        if (post.getStatus() != 0) {
-            throw new BusinessException(400, "文章不在待审核状态，无法审核");
-        }
-
-        post.setStatus(PostStatus.PUBLISHED.getValue());
-        post.setReviewerId(reviewerId);
-        post.setReviewTime(LocalDateTime.now());
-        post.setRejectReason(null);
-        this.updateById(post);
-
+        BlogPost post = reviewPending(postId, reviewerId, PostStatus.PUBLISHED, null);
+        updateTopics(Set.of(), parseTopicIds(post.getTopicIds()));
         trendingService.updatePostTrending(postId);
 
         String approveTitle = "文章审核通过";
@@ -459,6 +352,7 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
     }
 
     @Override
+    @CacheEvict(value = {CaffeineCacheConfig.TRENDING_CACHE, CaffeineCacheConfig.STATS_CACHE, CaffeineCacheConfig.HOT_TAGS_CACHE}, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void rejectPost(Long postId, Long reviewerId, String reason) {
         if (reason == null || reason.trim().isEmpty()) {
@@ -468,22 +362,9 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
             throw new BusinessException(400, "驳回原因不能超过500字符");
         }
 
-        BlogPost post = this.getById(postId);
-        if (post == null) {
-            throw new BusinessException(404, "文章不存在");
-        }
-        if (post.getIsDeleted() != null && post.getIsDeleted() == IsDeleted.DELETED.getValue()) {
-            throw new BusinessException(404, "文章不存在");
-        }
-        if (post.getStatus() != 0) {
-            throw new BusinessException(400, "文章不在待审核状态，无法驳回");
-        }
-
-        post.setStatus(PostStatus.REJECTED.getValue());
-        post.setReviewerId(reviewerId);
-        post.setReviewTime(LocalDateTime.now());
-        post.setRejectReason(htmlSanitizer.sanitizePlainText(reason));
-        this.updateById(post);
+        reason = htmlSanitizer.sanitizePlainText(reason.trim());
+        if (reason.isBlank() || reason.length() > 500) throw new BusinessException(400, "请填写有效驳回原因");
+        BlogPost post = reviewPending(postId, reviewerId, PostStatus.REJECTED, reason);
 
         String rejectTitle = "文章审核驳回";
         String rejectContent = "您的文章《" + post.getTitle() + "》未通过审核，驳回原因：" + reason;
@@ -635,15 +516,15 @@ public class BlogPostServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> i
     }
 
     private List<Long> resolveTagIds(List<Long> tagIds, List<String> tagNames) {
-        if (tagIds != null && !tagIds.isEmpty()) {
-            return tagIds;
+        Set<Long> ids = new LinkedHashSet<>();
+        if (tagIds != null) ids.addAll(tagIds);
+        if (ids.contains(null) || ids.size() > 20 || (tagNames != null && tagNames.size() > 20)) {
+            throw new BusinessException(400, "请选择有效标签，最多20个");
         }
-        if (tagNames == null || tagNames.isEmpty()) {
-            return null;
-        }
-        return tagNames.stream()
-                .map(name -> blogTagService.getOrCreateTag(name))
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
+        validateTagIds(List.copyOf(ids));
+        if (tagNames != null) tagNames.stream().filter(Objects::nonNull).map(String::trim).distinct()
+                .map(blogTagService::getOrCreateTag).filter(Objects::nonNull).forEach(ids::add);
+        if (ids.size() > 20) throw new BusinessException(400, "最多20个标签");
+        return List.copyOf(ids);
     }
 }

@@ -9,7 +9,7 @@
 
     <!-- 浏览量+1 -->
     <update id="incrementViewCount">
-        UPDATE blog_post SET view_count = CASE WHEN view_count &lt; 100000000 THEN view_count + 1 ELSE view_count END WHERE id = #{id} AND is_deleted = 0
+        UPDATE blog_post SET view_count = CASE WHEN view_count &lt; 100000000 THEN view_count + 1 ELSE view_count END WHERE id = #{id} AND is_deleted = 0 AND status = 1
     </update>
 
     <!-- 点赞数+1 -->

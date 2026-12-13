@@ -55,4 +55,19 @@
             COALESCE((SELECT COUNT(*) FROM blog_circle_post, json_each(blog_circle_post.topic_ids) WHERE CAST(json_each.value AS INTEGER) = blog_topic.id AND blog_circle_post.is_deleted = 0 AND blog_circle_post.status = 1), 0)
     </update>
 
+    <!-- H2 has no JSON_CONTAINS/json_each. Numeric array boundaries avoid substring matches. -->
+    <sql id="h2ActiveCount">
+        (SELECT COUNT(*) FROM blog_post p
+            WHERE p.is_deleted = 0 AND p.status = 1
+              AND REGEXP_LIKE(p.topic_ids, CONCAT('(^|[^0-9])', blog_topic.id, '([^0-9]|$)'))) +
+        (SELECT COUNT(*) FROM blog_circle_post c
+            WHERE c.is_deleted = 0 AND c.status = 1
+              AND REGEXP_LIKE(c.topic_ids, CONCAT('(^|[^0-9])', blog_topic.id, '([^0-9]|$)')))
+    </sql>
+    <update id="recalculateAllTrendingScore">
+        UPDATE blog_topic SET trending_score = <include refid="h2ActiveCount"/> WHERE is_deleted = 0
+    </update>
+    <update id="recalculateAllPostCount">
+        UPDATE blog_topic SET post_count = <include refid="h2ActiveCount"/> WHERE is_deleted = 0
+    </update>
 </mapper>

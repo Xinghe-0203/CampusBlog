@@ -1,5 +1,8 @@
 package com.example.edu_project.config.security;
 
+import com.example.edu_project.common.exception.BusinessException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import com.example.edu_project.utils.JwtUtils;
 import com.example.edu_project.utils.LogUtils;
 import com.example.edu_project.utils.UserContext;
@@ -36,6 +39,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Autowired
     private JwtUtils jwtUtils;
 
+    @Value("${campus.api-prefix:}")
+    private String apiPrefix;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
@@ -50,47 +56,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             String token = jwtUtils.extractTokenFromRequest(request);
 
-            if (StringUtils.hasText(token)) {
+            String path = request.getRequestURI().substring(request.getContextPath().length());
+            boolean refresh = "POST".equals(request.getMethod()) && (apiPrefix + "/user/refresh").equals(path);
+            // 刷新令牌只由刷新端点校验，不将它放进 SecurityContext。
+            if (StringUtils.hasText(token) && !refresh) {
                 try {
-                    // 拒绝 refresh token 用于 API 访问，防止泄露后长期滥用
-                    if (jwtUtils.isRefreshToken(token)) {
-                        String uri = request.getRequestURI();
-                        if (!uri.endsWith("/user/refresh")) {
-                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                            response.setContentType("application/json;charset=UTF-8");
-                            response.getWriter().write("{\"code\":401,\"message\":\"Refresh token cannot be used for API access\"}");
-                            LogUtils.logSecurityEvent("REFUSED_REFRESH_TOKEN",
-                                    "Refresh token used for API access",
-                                    LogUtils.getClientIp(request));
-                            return;
-                        }
-                        log.debug("Refresh token allowed on /user/refresh endpoint");
-                    }
-
-                    // 必须先验证 Token 签名，再检查黑名单
-                    if (!jwtUtils.isTokenExpired(token) && !jwtUtils.isTokenRevoked(token)) {
-                        Long userId = jwtUtils.getUserIdFromToken(token);
-                        String username = jwtUtils.getUsernameFromToken(token);
-                        String role = jwtUtils.getRoleFromToken(token);
-
-                        LogUtils.setUserContext(userId, username);
-
-                        UserContext userContext = new UserContext(userId, role);
-
-                        List<GrantedAuthority> authorities = Collections.singletonList(
-                                new SimpleGrantedAuthority(role != null ? "ROLE_" + role : "ROLE_USER")
-                        );
-                        UsernamePasswordAuthenticationToken authentication =
-                                new UsernamePasswordAuthenticationToken(userContext, null, authorities);
-                        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
-                        SecurityContextHolder.getContext().setAuthentication(authentication);
-                        log.debug("JWT Authentication successful for user: {}", username);
-                    }
-                } catch (Exception e) {
-                    log.warn("JWT Authentication failed: {}", e.getMessage());
-                    LogUtils.logSecurityEvent("JWT_AUTH_FAILED", e.getMessage(),
-                            LogUtils.getClientIp(request));
+                    UserContext account = jwtUtils.authenticate(token);
+                    LogUtils.setUserContext(account.getUserId(), null);
+                    List<GrantedAuthority> authorities = Collections.singletonList(
+                            new SimpleGrantedAuthority("ROLE_" + account.getRole()));
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(account, null, authorities);
+                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                } catch (BusinessException ex) {
+                    reject(response, 401, "登录状态失效，请重新登录");
+                    return;
+                } catch (DataAccessException ex) {
+                    log.warn("会话校验暂时不可用");
+                    reject(response, 503, "会话校验暂时不可用");
+                    return;
                 }
             }
 
@@ -98,5 +83,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } finally {
             LogUtils.clearMdc();
         }
+    }
+
+    private void reject(HttpServletResponse response, int status, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"code\":" + status + ",\"message\":\"" + message + "\"}");
     }
 }

@@ -2,7 +2,7 @@ package com.example.edu_project.dto.user;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
-import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Null;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -23,7 +23,7 @@ public class UserProfileRequest {
     @Schema(description = "个人简介")
     private String bio;
 
-    @Email(message = "邮箱格式不正确")
-    @Schema(description = "邮箱")
+    @Null(message = "个人资料不能修改验证邮箱")
+    @Schema(hidden = true)
     private String email;
 }

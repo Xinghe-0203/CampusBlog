@@ -5,7 +5,6 @@ import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.entity.SysUser;
 import com.example.edu_project.mapper.SysUserMapper;
 import com.example.edu_project.service.auth.EmailService;
-import com.example.edu_project.utils.StringMaskUtils;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.mail.MessagingException;
@@ -23,11 +22,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.time.LocalDate;
 
 /**
  * 邮件服务实现类
@@ -57,13 +58,16 @@ public class EmailServiceImpl implements EmailService {
     private int sendIntervalSeconds;
 
     // 验证码存储: type:email -> VerificationData (分开存储注册和密码重置验证码)
-    private final Map<String, VerificationData> verificationStore = new ConcurrentHashMap<>();
+    private final Map<String, VerificationData> verificationStore = new HashMap<>();
+
+    // 所有状态在 verificationStore 锁内读写。发送时不持锁，也不依赖毫秒时间戳作为任务标识。
+    private final Set<String> pending = new HashSet<>();
 
     // 发送时间记录: type:email -> lastSendTime
-    private final Map<String, Long> sendTimeStore = new ConcurrentHashMap<>();
+    private final Map<String, Long> sendTimeStore = new HashMap<>();
 
-    // 每日发送次数记录: email -> [sendCount, date]
-    private final Map<String, DailySendCount> dailySendCountStore = new ConcurrentHashMap<>();
+    // 已发送及发送中的总次数，登记与失败释放均在短临界区完成。
+    private final Map<String, DailySendCount> dailySendCountStore = new HashMap<>();
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final int CODE_LENGTH = 6;
@@ -87,153 +91,70 @@ public class EmailServiceImpl implements EmailService {
     }
 
     private void cleanupExpiredVerifications() {
+        synchronized (verificationStore) {
+            cleanupLocked();
+        }
+    }
+
+    private void cleanupLocked() {
         long now = System.currentTimeMillis();
-        verificationStore.entrySet().removeIf(entry -> {
-            if (entry.getValue().expireTime < now) {
-                return true;
-            }
-            String[] parts = entry.getKey().split(":", 2);
-            if (parts.length == 2) {
-                Long lastSend = sendTimeStore.get(parts[0] + ":" + parts[1]);
-                if (lastSend != null) {
-                    long elapsed = (now - lastSend) / 1000;
-                    return elapsed > sendIntervalSeconds * 10;
-                }
-            }
-            return false;
-        });
-        sendTimeStore.entrySet().removeIf(entry -> {
-            long elapsed = (now - entry.getValue()) / 1000;
-            return elapsed > sendIntervalSeconds * 10;
-        });
+        verificationStore.entrySet().removeIf(entry -> entry.getValue().expireTime() <= now);
+        sendTimeStore.entrySet().removeIf(entry -> entry.getValue() + Math.max(60, sendIntervalSeconds) * 1000L <= now);
+        LocalDate today = LocalDate.now();
+        dailySendCountStore.entrySet().removeIf(entry -> entry.getValue().date().isBefore(today));
     }
 
-    /**
-     * 验证码数据结构
-     */
-    private static class VerificationData {
-        String code;
-        long expireTime;
-        AtomicInteger attempts;
-
-        VerificationData(String code, long expireTime) {
-            this.code = code;
-            this.expireTime = expireTime;
-            this.attempts = new AtomicInteger(0);
-        }
+    private record VerificationData(String code, long expireTime, int attempts) {
+        @Override public String toString() { return "VerificationData[redacted]"; }
     }
-
-    /**
-     * 每日发送计数数据结构
-     */
-    private static class DailySendCount {
-        AtomicInteger count;
-        int date; // yyyyMMdd格式
-
-        DailySendCount(int date) {
-            this.count = new AtomicInteger(0);
-            this.date = date;
-        }
-    }
+    private record DailySendCount(LocalDate date, int count) {}
 
     @Override
     public boolean sendVerificationCode(String to, VerificationType type) {
-        if (to == null || to.trim().isEmpty()) {
-            throw new BusinessException(400, "邮箱地址不能为空");
-        }
-
+        if (to == null || to.isBlank() || to.length() > 100) throw new BusinessException(400, "邮箱地址无效");
         String key = type + ":" + to;
-
-        // 检查每日发送次数限制
-        checkDailySendLimit(to);
-
-        String code;
-        synchronized (sendTimeStore) {
-            Long currentSendTime = sendTimeStore.get(key);
-            if (currentSendTime != null) {
-                long elapsed = (System.currentTimeMillis() - currentSendTime) / 1000;
-                if (elapsed < sendIntervalSeconds) {
-                    throw new BusinessException(429, "发送太频繁，请" + (sendIntervalSeconds - elapsed) + "秒后再试");
-                }
+        long now = System.currentTimeMillis();
+        LocalDate today = LocalDate.now();
+        synchronized (verificationStore) {
+            Long last = sendTimeStore.get(key);
+            if (pending.contains(key) || (last != null && now - last < sendIntervalSeconds * 1000L)) {
+                throw new BusinessException(429, "发送太频繁，请稍后再试");
             }
-
-            code = generateSecureCode();
-            long expireTime = System.currentTimeMillis() + expireMinutes * 60 * 1000L;
-
-            verificationStore.put(key, new VerificationData(code, expireTime));
-            sendTimeStore.put(key, System.currentTimeMillis());
-        }
-
-        try {
-            String subject = type == VerificationType.REGISTER
-                    ? "校园博客论坛 - 注册验证码"
-                    : "校园博客论坛 - 密码找回验证码";
-            sendHtmlEmail(to, code, subject);
-            incrementDailySendCount(to);
-            log.info("验证码已发送至: {}, type={}", StringMaskUtils.maskEmail(to), type);
-            return true;
-        } catch (MailException e) {
-            log.error("发送验证码失败: {}", e.getMessage());
+            DailySendCount current = dailySendCountStore.get(to);
+            int count = current != null && current.date().equals(today) ? current.count() : 0;
+            if (count >= MAX_DAILY_SEND_COUNT) throw new BusinessException(429, "该邮箱今日发送次数已用完，请明天再试");
+            dailySendCountStore.put(to, new DailySendCount(today, count + 1));
+            pending.add(key);
             verificationStore.remove(key);
-            sendTimeStore.remove(key);
+        }
+        String code;
+        try {
+            code = generateSecureCode();
+            sendHtmlEmail(to, code, type == VerificationType.REGISTER
+                    ? "校园博客论坛 - 注册验证码" : "校园博客论坛 - 密码找回验证码");
+        } catch (RuntimeException error) {
+            synchronized (verificationStore) {
+                pending.remove(key);
+                dailySendCountStore.computeIfPresent(to, (email, current) ->
+                        current.date().equals(today) ? new DailySendCount(today, current.count() - 1) : current);
+            }
+            log.warn("邮件发送失败，未启用验证码: type={}", type);
             throw new BusinessException(500, "邮件发送失败，请稍后重试");
         }
+        synchronized (verificationStore) {
+            pending.remove(key);
+            long sent = System.currentTimeMillis();
+            sendTimeStore.put(key, sent);
+            verificationStore.put(key, new VerificationData(code, sent + expireMinutes * 60000L, 0));
+        }
+        return true;
     }
 
     @Override
     public boolean sendRegisterVerificationCode(String to, String username) {
-        if (to == null || to.trim().isEmpty()) {
-            throw new BusinessException(400, "邮箱地址不能为空");
-        }
-        if (username == null || username.trim().isEmpty()) {
-            throw new BusinessException(400, "用户名不能为空");
-        }
-
-        if (isEmailRegistered(to)) {
-            throw new BusinessException(400, "该邮箱已被注册");
-        }
-
-        String key = VerificationType.REGISTER + ":" + to;
-
-        // 检查每日发送次数限制
-        checkDailySendLimit(to);
-
-        String code;
-        synchronized (sendTimeStore) {
-            Long currentSendTime = sendTimeStore.get(key);
-            if (currentSendTime != null) {
-                long elapsed = (System.currentTimeMillis() - currentSendTime) / 1000;
-                if (elapsed < sendIntervalSeconds) {
-                    throw new BusinessException(429, "发送太频繁，请" + (sendIntervalSeconds - elapsed) + "秒后再试");
-                }
-            }
-
-            code = generateSecureCode();
-            long expireTime = System.currentTimeMillis() + expireMinutes * 60 * 1000L;
-
-            verificationStore.put(key, new VerificationData(code, expireTime));
-            sendTimeStore.put(key, System.currentTimeMillis());
-        }
-
-        try {
-            sendHtmlEmail(to, code, "校园博客论坛 - 注册验证码");
-            incrementDailySendCount(to);
-            log.info("注册验证码已发送至: {}, username={}", StringMaskUtils.maskEmail(to), username);
-            return true;
-        } catch (BusinessException e) {
-            // sendHtmlEmail 内部已经打印验证码到控制台
-            // 不删除 verificationStore，允许用户在开发模式使用控制台打印的验证码
-            log.info("邮件发送失败但验证码仍有效（可用于开发测试）: {} -> {}", to, code);
-            throw e;
-        } catch (Exception e) {
-            // 捕获其他异常（如 MailException、MessagingException 逃逸或运行时异常）
-            log.error("发送邮件时发生未预期异常: {}", e.getMessage());
-            // 清理验证码存储，防止内存泄漏
-            verificationStore.remove(key);
-            sendTimeStore.remove(key);
-            log.info("邮件发送失败但验证码仍有效（可用于开发测试）: {} -> {}", to, code);
-            throw new BusinessException(500, "邮件发送失败，请检查SMTP配置。开发模式验证码已打印在控制台。");
-        }
+        if (username == null || username.isBlank()) throw new BusinessException(400, "用户名不能为空");
+        if (isEmailRegistered(to)) throw new BusinessException(400, "该邮箱已被注册");
+        return sendVerificationCode(to, VerificationType.REGISTER);
     }
 
     @Override
@@ -257,19 +178,20 @@ public class EmailServiceImpl implements EmailService {
                 throw new BusinessException(400, "验证码已过期，请重新获取");
             }
 
-            // 先比对验证码，再递增尝试次数，防止时序攻击
+            // 同一验证码只能成功使用一次。
             if (Objects.equals(data.code, code)) {
                 verificationStore.remove(key);
                 return true;
             }
 
-            int currentAttempts = data.attempts.incrementAndGet();
+            int currentAttempts = data.attempts() + 1;
 
             if (currentAttempts >= maxVerifyAttempts) {
                 verificationStore.remove(key);
                 throw new BusinessException(400, "验证失败次数过多，请重新获取验证码");
             }
 
+            verificationStore.put(key, new VerificationData(data.code(), data.expireTime(), currentAttempts));
             throw new BusinessException(400, "验证码错误，剩余" + (maxVerifyAttempts - currentAttempts) + "次尝试机会");
         }
     }
@@ -297,39 +219,6 @@ public class EmailServiceImpl implements EmailService {
     }
 
     /**
-     * 检查每日发送次数限制
-     */
-    private void checkDailySendLimit(String email) {
-        int today = Integer.parseInt(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")));
-        DailySendCount dailyCount = dailySendCountStore.computeIfAbsent(email, k -> new DailySendCount(today));
-
-        // 日期变更检查，重置计数
-        if (dailyCount.date != today) {
-            dailyCount = new DailySendCount(today);
-            dailySendCountStore.put(email, dailyCount);
-        }
-
-        if (dailyCount.count.get() >= MAX_DAILY_SEND_COUNT) {
-            throw new BusinessException(429, "该邮箱今日发送次数已用完，请明天再试");
-        }
-    }
-
-    /**
-     * 增加每日发送计数
-     */
-    private void incrementDailySendCount(String email) {
-        int today = Integer.parseInt(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")));
-        DailySendCount dailyCount = dailySendCountStore.computeIfAbsent(email, k -> new DailySendCount(today));
-
-        if (dailyCount.date != today) {
-            dailyCount = new DailySendCount(today);
-            dailySendCountStore.put(email, dailyCount);
-        }
-
-        dailyCount.count.incrementAndGet();
-    }
-
-    /**
      * 发送HTML格式邮件
      */
     private void sendHtmlEmail(String to, String code, String subject) {
@@ -346,7 +235,7 @@ public class EmailServiceImpl implements EmailService {
 
             mailSender.send(message);
         } catch (MailException | MessagingException e) {
-            log.warn("HTML邮件发送失败，尝试发送纯文本邮件: {}", e.getMessage());
+            log.warn("HTML邮件发送失败，尝试发送纯文本邮件");
             try {
                 SimpleMailMessage simpleMessage = new SimpleMailMessage();
                 simpleMessage.setFrom(fromEmail);
@@ -355,14 +244,7 @@ public class EmailServiceImpl implements EmailService {
                 simpleMessage.setText("您的验证码是: " + code + "\n验证码 " + expireMinutes + " 分钟内有效，请勿泄露给他人。\n\n如非本人操作，请忽略此邮件。");
                 mailSender.send(simpleMessage);
             } catch (MailException ex) {
-                log.error("纯文本邮件发送也失败: {}", ex.getMessage());
-                log.info("============================================");
-                log.info("📧 邮件发送失败，验证码已生成：{}", code);
-                log.info("   收件人: {}", to);
-                log.info("   有效期: {} 分钟", expireMinutes);
-                log.info("   请在开发环境中使用此验证码完成注册");
-                log.info("============================================");
-                throw new BusinessException(500, "邮件发送失败，请检查SMTP配置。开发模式验证码已打印在控制台。");
+                throw new BusinessException(500, "邮件发送失败，请稍后重试");
             }
         }
     }

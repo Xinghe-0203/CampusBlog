@@ -143,8 +143,9 @@ public class RateLimitProperties {
         Map<String, Integer> limits = new HashMap<>();
         limits.put("/api/user/login", login);
         limits.put("/api/user/register", register);
-        limits.put("/api/user/send-code", sendCode);
-        limits.put("/api/user/reset-password", resetPassword);
+        limits.put("/api/auth/register/send-code", sendCode);
+        limits.put("/api/auth/password/send-code", sendCode);
+        limits.put("/api/auth/password/reset-password", resetPassword);
         limits.put("/api/user/search", userSearch);
         limits.put("/api/media/upload", mediaUpload);
         limits.put("/api/circle/post", circlePost);

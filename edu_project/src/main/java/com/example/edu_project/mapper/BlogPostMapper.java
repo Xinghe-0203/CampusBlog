@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.example.edu_project.entity.BlogPost;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,9 +17,14 @@ import java.util.Map;
 @Mapper
 public interface BlogPostMapper extends BaseMapper<BlogPost> {
 
+    // Acquire a write lock before reading the previous memberships. Works with
+    // SQLite's single writer as well as MySQL/H2 row locking; no payload rewrite.
+    @Update("UPDATE blog_post SET id = id WHERE id = #{id} AND is_deleted = 0")
+    void lockForChange(@Param("id") Long id);
+
     Long countDistinctAuthorsSince(@Param("since") LocalDateTime since);
 
-    void incrementViewCount(@Param("id") Long id);
+    int incrementViewCount(@Param("id") Long id);
 
     void incrementLikeCount(@Param("id") Long id);
 

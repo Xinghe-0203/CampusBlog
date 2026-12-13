@@ -1,7 +1,6 @@
 package com.example.edu_project.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -36,7 +35,6 @@ public class BlogPost implements Serializable {
     private String content;
 
     @Schema(description = "话题ID数组")
-    @TableField(typeHandler = JacksonTypeHandler.class)
     private String topicIds;
 
     @Schema(description = "文章分类")

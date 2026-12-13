@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.edu_project.common.exception.BusinessException;
-import com.example.edu_project.config.cache.CaffeineCacheConfig;
 import com.example.edu_project.entity.BlogNotification;
 import com.example.edu_project.entity.SysUser;
 import com.example.edu_project.mapper.BlogNotificationMapper;
@@ -16,9 +15,7 @@ import com.example.edu_project.utils.TimeUtils;
 import com.example.edu_project.utils.UserConverter;
 import com.example.edu_project.vo.social.NotificationVO;
 import org.springframework.beans.BeanUtils;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
+import lombok.RequiredArgsConstructor;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,22 +27,19 @@ import java.util.stream.Collectors;
  * 通知服务实现类
  */
 @Service
+@RequiredArgsConstructor
 public class NotificationServiceImpl extends ServiceImpl<BlogNotificationMapper, BlogNotification> implements NotificationService {
 
-    @Autowired
-    private SysUserMapper sysUserMapper;
-
-    @Autowired
-    private HtmlSanitizer htmlSanitizer;
+    private final SysUserMapper sysUserMapper;
+    private final HtmlSanitizer htmlSanitizer;
 
     @Override
-    @Cacheable(value = CaffeineCacheConfig.USER_CACHE, key = "'notifList:' + #userId + ':' + #pageNum + ':' + #pageSize")
     @Transactional(readOnly = true)
     public Page<NotificationVO> getNotificationList(Integer pageNum, Integer pageSize, Long userId) {
         Page<BlogNotification> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<BlogNotification> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogNotification::getToUserId, userId)
-               .orderByDesc(BlogNotification::getCreateTime);
+               .orderByDesc(BlogNotification::getCreateTime, BlogNotification::getId);
 
         Page<BlogNotification> notificationPage = this.page(page, wrapper);
 
@@ -56,7 +50,6 @@ public class NotificationServiceImpl extends ServiceImpl<BlogNotificationMapper,
     }
 
     @Override
-    @Cacheable(value = CaffeineCacheConfig.USER_CACHE, key = "'unreadNotif:' + #userId")
     @Transactional(readOnly = true)
     public Long getUnreadCount(Long userId) {
         LambdaQueryWrapper<BlogNotification> wrapper = new LambdaQueryWrapper<>();
@@ -66,7 +59,6 @@ public class NotificationServiceImpl extends ServiceImpl<BlogNotificationMapper,
     }
 
     @Override
-    @CacheEvict(value = CaffeineCacheConfig.USER_CACHE, key = "'unreadNotif:' + #userId")
     @Transactional(rollbackFor = Exception.class)
     public void markAsRead(Long notificationId, Long userId) {
         BlogNotification notification = this.getById(notificationId);
@@ -77,12 +69,12 @@ public class NotificationServiceImpl extends ServiceImpl<BlogNotificationMapper,
         if (!Objects.equals(notification.getToUserId(), userId) && !SecurityUtils.isCurrentUserAdmin()) {
             throw new BusinessException(403, "无权操作此通知");
         }
-        notification.setIsRead(1);
-        this.updateById(notification);
+        lambdaUpdate().eq(BlogNotification::getId, notificationId)
+                .eq(BlogNotification::getIsRead, 0)
+                .set(BlogNotification::getIsRead, 1).update();
     }
 
     @Override
-    @CacheEvict(value = CaffeineCacheConfig.USER_CACHE, key = "'unreadNotif:' + #userId")
     @Transactional(rollbackFor = Exception.class)
     public void markAllAsRead(Long userId) {
         LambdaQueryWrapper<BlogNotification> wrapper = new LambdaQueryWrapper<>();
@@ -95,7 +87,6 @@ public class NotificationServiceImpl extends ServiceImpl<BlogNotificationMapper,
     }
 
     @Override
-    @CacheEvict(value = CaffeineCacheConfig.USER_CACHE, key = "'unreadNotif:' + #userId")
     @Transactional(rollbackFor = Exception.class)
     public void deleteNotification(Long notificationId, Long userId) {
         BlogNotification notification = this.getById(notificationId);
@@ -111,7 +102,6 @@ public class NotificationServiceImpl extends ServiceImpl<BlogNotificationMapper,
     }
 
     @Override
-    @CacheEvict(value = CaffeineCacheConfig.USER_CACHE, key = "'unreadNotif:' + #toUserId")
     @Transactional(rollbackFor = Exception.class)
     public void sendNotification(String type, String title, String content, Long fromUserId, Long toUserId, String targetType, Long targetId) {
         // 不通知自己
@@ -138,19 +128,6 @@ public class NotificationServiceImpl extends ServiceImpl<BlogNotificationMapper,
         notification.setIsRead(0);
 
         this.save(notification);
-    }
-
-    /**
-     * 转换实体为VO（优化：批量查询fromUser避免N+1）
-     */
-    private NotificationVO convertToVO(BlogNotification notification) {
-        NotificationVO vo = new NotificationVO();
-        BeanUtils.copyProperties(notification, vo);
-
-        // 计算timeAgo
-        vo.setTimeAgo(TimeUtils.getTimeAgo(notification.getCreateTime()));
-
-        return vo;
     }
 
     /**

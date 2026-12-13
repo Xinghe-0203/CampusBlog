@@ -1,30 +1,10 @@
-# Frontend
+# CampusBlog 前端
 
-Vue 3 + TypeScript single-page application built with Vite. Use Node.js 22.13+ or 24+ (`engine-strict` is enabled).
+Vue 3、TypeScript、Pinia、Vite。日常联调从此目录运行 `npm ci`、`npm run dev`，默认访问 `http://localhost:3000`；后端改端口时设置 `VITE_API_TARGET`。构建发布时 Vue 与后端打入同一个 JAR，一般不需要独立部署此目录。
 
-## Commands
+- `src/api/`：Axios 传输和后端响应类型；页面使用业务 payload，不自行维护另一套认证头。
+- `src/stores/`、`src/router/`：会话、主题、路由权限及页面导航。
+- `src/components/`、`src/views/`：校园首页、文章编辑与阅读、校友圈、个人与管理场景。
+- `src/styles/`：主题变量、布局、可访问性等共享样式。新增视觉元素需复核亮/暗色、移动宽度、键盘和系统辅助设置。
 
-```sh
-npm ci
-npm run dev
-npm run lint:check
-npm run format:check
-npm run type-check
-npm run test:run
-npm run test:coverage
-npm run test:ui
-npm run build
-```
-
-The dev server listens on port 3000. `VITE_API_TARGET` controls its `/api` proxy and the `/uploads` to `/api/uploads` rewrite. Axios uses `/api` directly; production proxying is configured separately in `vercel.json` or your reverse proxy.
-
-## Structure
-
-- `src/api/`: shared Axios client and domain API modules
-- `src/router/`: route modules and navigation guards
-- `src/stores/`: Pinia state
-- `src/components/`, `src/views/`: reusable UI and pages
-- `src/styles/`: global style entrypoint and design tokens
-- `src/utils/`: shared utilities
-
-Tests use Vitest + jsdom and load `src/test/setup.ts`. `npm run build` runs the TypeScript check before Vite. See the root [AGENTS.md](../AGENTS.md) for integration constraints and verified setup details.
+[完整检查命令、开发代理与打包验证](../docs/development.md)

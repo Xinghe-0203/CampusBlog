@@ -2,26 +2,77 @@
   <div class="profile-edit-page">
     <div class="edit-hero card">
       <div class="edit-cover">
-        <img :src="getSafeImageUrl(coverPreview, '/default-cover.jpg')" alt="" />
+        <img :src="getSafeImageUrl(form.coverImage, '/default-cover.jpg')" alt="" />
         <div class="cover-gradient"></div>
-        <button class="cover-upload-btn" title="更换封面图" @click="triggerCoverUpload" :disabled="uploading">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-            <circle cx="12" cy="13" r="4"/>
+        <button
+          class="cover-upload-btn"
+          title="更换封面图"
+          @click="coverInputRef?.click()"
+          :disabled="busy"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path
+              d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+            />
+            <circle cx="12" cy="13" r="4" />
           </svg>
         </button>
-        <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" ref="coverInputRef" hidden @change="handleCoverUpload" />
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/gif,image/webp"
+          ref="coverInputRef"
+          hidden
+          @change="upload($event, 'cover')"
+        />
       </div>
       <div class="edit-avatar-section">
-        <div class="avatar-upload" @click="triggerAvatarUpload">
+        <div
+          class="avatar-upload"
+          role="button"
+          tabindex="0"
+          :aria-disabled="busy"
+          @click="!busy && avatarInput?.click()"
+          @keydown.enter.prevent="!busy && avatarInput?.click()"
+          @keydown.space.prevent="!busy && avatarInput?.click()"
+        >
           <div class="avatar-preview-wrapper">
-            <img :src="getSafeImageUrl(form.avatar, '/default-avatar.png')" alt="头像" class="avatar-preview" />
+            <img
+              :src="getSafeImageUrl(form.avatar, '/default-avatar.png')"
+              alt="头像"
+              class="avatar-preview"
+            />
             <div class="avatar-overlay">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path
+                  d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+                />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
               <span>{{ uploading ? '上传中...' : '更换头像' }}</span>
             </div>
           </div>
-          <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="handleAvatarUpload" ref="avatarInput" hidden />
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/gif,image/webp"
+            @click.stop
+            @change="upload($event, 'avatar')"
+            ref="avatarInput"
+            hidden
+          />
         </div>
         <p class="upload-tip">支持 jpg、png、gif、webp，最大 10MB</p>
       </div>
@@ -33,36 +84,80 @@
         <router-link to="/profile" class="btn btn-ghost btn-sm">返回主页</router-link>
       </div>
 
-      <form class="edit-form" @submit.prevent="handleSubmit">
+      <p v-if="!editing" role="alert">账号已切换，请重新打开编辑页面。</p>
+      <div v-else-if="loadError" role="alert">
+        {{ loadError }} <button type="button" class="btn" @click="loadProfile">重试</button>
+      </div>
+      <p v-else-if="!ready" role="status">正在读取个人资料…</p>
+      <form v-else class="edit-form" @submit.prevent="handleSubmit">
         <div class="form-group float-label-group">
-          <input v-model="form.nickname" type="text" class="form-input" :class="{ error: errors.nickname }" placeholder=" " maxlength="20" @input="validateNickname" />
+          <input
+            v-model="form.nickname"
+            :disabled="busy"
+            type="text"
+            class="form-input"
+            :class="{ error: errors.nickname }"
+            placeholder=" "
+            maxlength="20"
+            @input="validateNickname"
+          />
           <label class="float-label">昵称</label>
-          <span class="char-count-top" :class="{ warn: (form.nickname || '').length >= 18 }">{{ (form.nickname || '').length }}/20</span>
+          <span class="char-count-top" :class="{ warn: (form.nickname || '').length >= 18 }"
+            >{{ (form.nickname || '').length }}/20</span
+          >
           <span v-if="errors.nickname" class="form-error">{{ errors.nickname }}</span>
         </div>
 
         <div class="form-group float-label-group">
-          <textarea v-model="form.bio" class="form-input" :class="{ error: errors.bio }" placeholder=" " rows="4" maxlength="200" @input="validateBio"></textarea>
+          <textarea
+            v-model="form.bio"
+            :disabled="busy"
+            class="form-input"
+            :class="{ error: errors.bio }"
+            placeholder=" "
+            rows="4"
+            maxlength="200"
+            @input="validateBio"
+          ></textarea>
           <label class="float-label">个人简介</label>
-          <span class="char-count-bottom" :class="{ warn: (form.bio || '').length >= 180 }">{{ (form.bio || '').length }}/200</span>
+          <span class="char-count-bottom" :class="{ warn: (form.bio || '').length >= 180 }"
+            >{{ (form.bio || '').length }}/200</span
+          >
           <span v-if="errors.bio" class="form-error">{{ errors.bio }}</span>
         </div>
 
         <div class="form-group float-label-group">
-          <input :value="userStore.user?.email" type="email" class="form-input" disabled placeholder=" " />
+          <input
+            :value="userStore.user?.email"
+            type="email"
+            class="form-input"
+            disabled
+            placeholder=" "
+          />
           <label class="float-label">邮箱</label>
           <span class="form-hint">邮箱不可修改</span>
         </div>
 
         <div class="form-actions">
           <router-link to="/profile" class="btn btn-ghost">取消</router-link>
-          <button type="submit" class="btn btn-primary" :disabled="loading || uploading">
+          <button type="submit" class="btn btn-primary" :disabled="busy || !dirty">
             <template v-if="loading">
               <span class="btn-spinner"></span>
               保存中...
             </template>
             <template v-else>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
               保存修改
             </template>
           </button>
@@ -74,153 +169,146 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, watch } from 'vue'
+import { computed, ref, reactive, onMounted, onScopeDispose } from 'vue'
 import { useRouter, onBeforeRouteLeave } from 'vue-router'
-import { useUserStore } from '../../stores/user'
-import { userApi } from '../../api/user'
-import { mediaApi } from '../../api/media'
-import { useLogger } from '../../utils/logger'
-import { getSafeImageUrl } from '../../utils'
-import { toast } from '../../utils/toast'
-import { useConfirm } from '../../composables/useConfirm'
+import { useUserStore } from '@/stores/user'
+import { userApi } from '@/api/user'
+import { mediaApi } from '@/api/media'
+import { requestErrorMessage } from '@/api/error'
+import { getSafeImageUrl } from '@/utils'
+import { toast } from '@/utils/toast'
+import { useConfirm } from '@/composables/useConfirm'
 
 const router = useRouter()
 const userStore = useUserStore()
-const logger = useLogger('ProfileEdit')
 const { confirm, ConfirmDialog } = useConfirm()
+const owner = userStore.userId
+const editing = computed(() => owner !== undefined && userStore.userId === owner)
+let active = true
+onScopeDispose(() => {
+  active = false
+})
 
 const loading = ref(false)
 const uploading = ref(false)
+const ready = ref(false)
+const loadError = ref('')
+const busy = computed(() => loading.value || uploading.value || !ready.value || !editing.value)
 const avatarInput = ref<HTMLInputElement | null>(null)
 const coverInputRef = ref<HTMLInputElement | null>(null)
-const coverPreview = ref('')
-const dirty = ref(false)
+const form = reactive({ nickname: '', bio: '', avatar: '', coverImage: '' })
+const saved = reactive({ ...form })
+const errors = reactive({ nickname: '', bio: '' })
+const dirty = computed(
+  () =>
+    ready.value &&
+    (Object.keys(saved) as (keyof typeof saved)[]).some((key) => form[key] !== saved[key])
+)
 
-const form = reactive({
-  nickname: '',
-  bio: '',
-  avatar: ''
+onBeforeRouteLeave(async () => {
+  if (editing.value && dirty.value) return confirm('有未保存的修改，确定离开吗？')
 })
 
-const errors = reactive({
-  nickname: '',
-  bio: ''
-})
-
-watch([() => form.nickname, () => form.bio], () => {
-  dirty.value = true
-})
-
-onBeforeRouteLeave(async (_to: any, _from: any) => {
-  if (dirty.value) {
-    const ok = await confirm('有未保存的修改，确定离开吗？')
-    if (!ok) return false
-  }
-})
-
-function triggerAvatarUpload() {
-  if (!uploading.value) {
-    avatarInput.value?.click()
+async function loadProfile() {
+  if (!owner || !editing.value || loading.value) return
+  loading.value = true
+  loadError.value = ''
+  try {
+    // Login returns a compact snapshot: never initialize the editor with an invented empty bio.
+    const { data } = await userApi.getUserById(owner)
+    if (!active || !editing.value) return
+    if (data.id !== owner) throw new Error('profile changed')
+    Object.assign(form, {
+      nickname: data.nickname ?? '',
+      bio: data.bio ?? '',
+      avatar: data.avatar ?? '',
+      coverImage: data.coverImage ?? ''
+    })
+    Object.assign(saved, form)
+    userStore.updateUserInfo({ ...form })
+    ready.value = true
+  } catch (reason) {
+    if (active) loadError.value = requestErrorMessage(reason, '资料加载失败，请重试')
+  } finally {
+    loading.value = false
   }
 }
-
-function triggerCoverUpload() {
-  if (!uploading.value) {
-    coverInputRef.value?.click()
-  }
-}
+onMounted(loadProfile)
 
 function validateNickname() {
-  if (!form.nickname.trim()) {
-    errors.nickname = '昵称不能为空'
-  } else if (form.nickname.trim().length < 2) {
-    errors.nickname = '昵称至少2个字符'
-  } else {
-    errors.nickname = ''
-  }
+  const name = form.nickname.trim()
+  errors.nickname = !name ? '昵称不能为空' : name.length < 2 ? '昵称至少2个字符' : ''
 }
-
 function validateBio() {
-  if (form.bio.length > 200) {
-    errors.bio = '个人简介不能超过200个字符'
-  } else {
-    errors.bio = ''
-  }
+  errors.bio = form.bio.length > 200 ? '个人简介不能超过200个字符' : ''
 }
 
-onMounted(() => {
-  if (userStore.user) {
-    form.nickname = userStore.user.nickname || ''
-    form.bio = userStore.user.bio || ''
-    form.avatar = userStore.user.avatar || ''
-    coverPreview.value = userStore.user.coverImage || ''
-  }
-})
-
-async function handleAvatarUpload(event: Event) {
+async function upload(event: Event, kind: 'avatar' | 'cover') {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  if (!file) return
-
+  input.value = ''
+  if (!file || busy.value) return
   uploading.value = true
   try {
-    const response = await mediaApi.uploadFile(file, 'avatar')
-    form.avatar = (response.data as any).fileUrl
-    toast.success('头像上传成功')
-  } catch (error: any) {
-    logger.error('Failed to upload avatar', { error: error.message })
-    toast.error(error.response?.data?.message || '上传头像失败，请重试')
-  } finally {
-    uploading.value = false
-  }
-}
-
-async function handleCoverUpload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-
-  uploading.value = true
-  try {
-    const response = await mediaApi.uploadFile(file, 'cover')
-    const uploadData = response.data as any
-    coverPreview.value = uploadData.fileUrl
-    await userApi.updateCoverImage(uploadData.fileUrl)
-    if (userStore.user) userStore.user.coverImage = uploadData.fileUrl
-    toast.success('封面图更新成功')
-  } catch (error: any) {
-    logger.error('Failed to upload cover', { error: error.message })
-    toast.error(error.response?.data?.message || '上传封面图失败')
+    const { data } = await mediaApi.uploadFile(file, kind)
+    if (!active || !editing.value) return
+    if (!data.fileUrl) throw new Error('missing media path')
+    form[kind === 'avatar' ? 'avatar' : 'coverImage'] = data.fileUrl
+    toast.success('图片已上传，保存修改后生效')
+  } catch (reason) {
+    if (active) toast.error(requestErrorMessage(reason, '上传失败，请重试'))
   } finally {
     uploading.value = false
   }
 }
 
 async function handleSubmit() {
+  if (busy.value) return
   validateNickname()
-  if (errors.nickname) {
+  validateBio()
+  if (errors.nickname || errors.bio) {
     toast.warning('请修正错误后重试')
     return
   }
-
   loading.value = true
+  let persisted = false
   try {
-    await userStore.updateProfile({
-      nickname: form.nickname,
-      bio: form.bio
-    })
-
-    if (form.avatar && form.avatar !== (userStore.user?.avatar || '')) {
-      await userApi.updateAvatar(form.avatar)
-      userStore.updateAvatar(form.avatar)
+    // The profile, avatar and cover are separate operations. Commit each displayed baseline
+    // only after the corresponding server operation succeeds so retry skips saved changes.
+    if (form.nickname !== saved.nickname || form.bio !== saved.bio) {
+      const result = await userStore.updateProfile({
+        nickname: form.nickname.trim(),
+        bio: form.bio
+      })
+      if (!active || !editing.value) return
+      if (!result.success) {
+        toast.error(result.message || '保存失败')
+        return
+      }
+      saved.nickname = form.nickname = form.nickname.trim()
+      saved.bio = form.bio
+      persisted = true
     }
-
+    if (form.avatar !== saved.avatar) {
+      await userApi.updateAvatar(form.avatar)
+      if (!active || !editing.value) return
+      userStore.updateAvatar(form.avatar)
+      saved.avatar = form.avatar
+      persisted = true
+    }
+    if (form.coverImage !== saved.coverImage) {
+      await userApi.updateCoverImage(form.coverImage)
+      if (!active || !editing.value) return
+      userStore.updateCoverImage(form.coverImage)
+      saved.coverImage = form.coverImage
+    }
     toast.success('保存成功')
-    dirty.value = false
-    router.push('/profile')
-  } catch (error: any) {
-    logger.error('Failed to update profile', { error: error.message })
-    toast.error(error.response?.data?.message || '保存失败')
+    await router.push('/profile')
+  } catch (reason) {
+    if (active)
+      toast.error(
+        (persisted ? '部分资料已保存。' : '') + requestErrorMessage(reason, '保存失败，请重试')
+      )
   } finally {
     loading.value = false
   }
@@ -258,7 +346,7 @@ async function handleSubmit() {
 .cover-gradient {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, transparent 50%, rgba(0,0,0,0.5));
+  background: linear-gradient(180deg, transparent 50%, rgba(0, 0, 0, 0.5));
 }
 
 .cover-upload-btn {
@@ -268,11 +356,11 @@ async function handleSubmit() {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-full);
-  background: rgba(0,0,0,0.5);
+  background: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: #fff;
-  border: 1px solid rgba(255,255,255,0.2);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -287,7 +375,7 @@ async function handleSubmit() {
 }
 
 .cover-upload-btn:hover {
-  background: rgba(0,0,0,0.7);
+  background: rgba(0, 0, 0, 0.7);
   transform: scale(1.05);
 }
 
@@ -502,7 +590,9 @@ async function handleSubmit() {
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 768px) {

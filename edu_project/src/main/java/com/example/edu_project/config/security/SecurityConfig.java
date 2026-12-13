@@ -1,5 +1,6 @@
 package com.example.edu_project.config.security;
 
+import com.example.edu_project.controller.CampusSpaController;
 import com.example.edu_project.utils.LogUtils;
 import com.example.edu_project.utils.SecurityUtils;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,7 +25,6 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -49,6 +49,13 @@ public class SecurityConfig {
     @Value("${cors.allowed-origins:http://localhost:3000,http://localhost:8825,http://127.0.0.1:3000,http://127.0.0.1:8825}")
     private String allowedOrigins;
 
+    @Value("${campus.api-prefix:}")
+    private String apiPrefix;
+
+    private String[] api(String... paths) {
+        return Arrays.stream(paths).map(path -> apiPrefix + path).toArray(String[]::new);
+    }
+
     @Value("${bcrypt.strength:12}")
     private int bcryptStrength;
 
@@ -61,7 +68,6 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         List<String> origins = Arrays.asList(allowedOrigins.split(","));
-        List<String> validatedOrigins = new ArrayList<>();
         for (String origin : origins) {
             String trimmed = origin.trim();
             if (!trimmed.isEmpty()) {
@@ -143,45 +149,59 @@ public class SecurityConfig {
                             LogUtils.getClientIp(request));
                 })
             )
-            .authorizeHttpRequests(authorize -> authorize
+            .authorizeHttpRequests(authorize -> {
+                // The shell contains no user data; requests under /api still use the rules below.
+                if (!apiPrefix.isEmpty()) {
+                    authorize.requestMatchers(HttpMethod.GET, CampusSpaController.SHELL_ROUTES).permitAll()
+                            .requestMatchers(HttpMethod.HEAD, CampusSpaController.SHELL_ROUTES).permitAll()
+                            .requestMatchers(HttpMethod.GET, CampusSpaController.STATIC_ROUTES).permitAll()
+                            .requestMatchers(HttpMethod.HEAD, CampusSpaController.STATIC_ROUTES).permitAll();
+                }
+                authorize
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/error", "/error/**").permitAll()
-                .requestMatchers("/user/register", "/user/login", "/user/refresh", "/auth/register/send-code", "/auth/register/verify", "/auth/password/send-code", "/auth/password/reset-password").permitAll()
-                .requestMatchers("/uploads/**").permitAll()
+                .requestMatchers(HttpMethod.POST, api("/user/register", "/user/login", "/user/refresh",
+                        "/auth/register/send-code", "/auth/register/verify", "/auth/password/send-code")).permitAll()
+                .requestMatchers(HttpMethod.PUT, api("/auth/password/reset-password")).permitAll()
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
+                .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
+                .requestMatchers(HttpMethod.GET, api("/uploads/**")).permitAll()
+                .requestMatchers(HttpMethod.HEAD, "/uploads/**").permitAll()
+                .requestMatchers(HttpMethod.HEAD, api("/uploads/**")).permitAll()
                 .requestMatchers("/doc.html", "/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll()
-                .requestMatchers("/admin/**").hasRole("admin")
-                .requestMatchers(HttpMethod.GET, "/post/{id}").permitAll()
-                .requestMatchers(HttpMethod.GET, "/post/list").permitAll()
-                .requestMatchers(HttpMethod.GET, "/post/search/**").permitAll()
-                .requestMatchers(HttpMethod.PUT, "/post/{id}/view").permitAll()
-                .requestMatchers(HttpMethod.GET, "/comment/post/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/comment/{id}").permitAll()
-                .requestMatchers(HttpMethod.GET, "/like/*/status").permitAll()
-                .requestMatchers(HttpMethod.GET, "/collect/*/status").permitAll()
-                .requestMatchers(HttpMethod.GET, "/tag/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/follow/*/status").permitAll()
-                .requestMatchers(HttpMethod.GET, "/trending/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/circle/feed/recommend").permitAll()
-                .requestMatchers(HttpMethod.GET, "/circle/post/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/circle/like/check/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/circle/comment/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/circle/search").permitAll()
-                .requestMatchers(HttpMethod.GET, "/circle/user/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/share/count/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/follow/followers/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/follow/following/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/follow/counts/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/topic/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/user/{id}").permitAll()
-                .requestMatchers(HttpMethod.GET, "/user/search").permitAll()
-                .requestMatchers(HttpMethod.GET, "/statistics/community").permitAll()
-                .requestMatchers(HttpMethod.GET, "/media/post/**").permitAll()
-                .requestMatchers("/follow/**").authenticated()
-                .requestMatchers(HttpMethod.POST, "/post/**").authenticated()
-                .requestMatchers(HttpMethod.PUT, "/post/**").authenticated()
-                .requestMatchers(HttpMethod.DELETE, "/post/**").authenticated()
-                .anyRequest().authenticated()
-            )
+                .requestMatchers(api("/admin/**")).hasRole("admin")
+                .requestMatchers(HttpMethod.GET, api("/post/{id:[0-9]+}")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/post/list")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/post/search/**")).permitAll()
+                .requestMatchers(HttpMethod.PUT, api("/post/{id}/view")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/comment/post/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/comment/{id}")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/like/*/status")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/collect/*/status")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/tag/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/follow/*/status")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/trending/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/circle/feed/recommend")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/circle/post/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/circle/like/check/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/circle/comment/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/circle/search")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/circle/user/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/share/count/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/follow/followers/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/follow/following/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/follow/counts/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/topic/**")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/user/{id:[0-9]+}")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/user/search")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/statistics/community")).permitAll()
+                .requestMatchers(HttpMethod.GET, api("/media/post/**")).permitAll()
+                .requestMatchers(api("/follow/**")).authenticated()
+                .requestMatchers(HttpMethod.POST, api("/post/**")).authenticated()
+                .requestMatchers(HttpMethod.PUT, api("/post/**")).authenticated()
+                .requestMatchers(HttpMethod.DELETE, api("/post/**")).authenticated()
+                .anyRequest().authenticated();
+            })
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

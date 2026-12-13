@@ -20,8 +20,8 @@ public interface BlogLikeMapper extends BaseMapper<BlogLike> {
     /**
      * 恢复已逻辑删除的记录（绕过 @TableLogic，直接设置 is_deleted = 0）
      */
-    @Update("UPDATE blog_like SET is_deleted = 0 WHERE id = #{id}")
-    int logicalRestoreById(@Param("id") Long id);
+    @Update("UPDATE blog_like SET is_deleted = 0, create_time = #{now} WHERE id = #{id} AND is_deleted = 1")
+    int logicalRestoreById(@Param("id") Long id, @Param("now") java.time.LocalDateTime now);
 
     /**
      * 绕过 @TableLogic 查询点赞记录（用于处理 is_deleted IS NULL 的历史数据）
@@ -52,15 +52,15 @@ public interface BlogLikeMapper extends BaseMapper<BlogLike> {
      */
     @Select("<script>" +
             "SELECT * FROM blog_like " +
-            "WHERE user_id = #{userId} AND (is_deleted = 0 OR is_deleted IS NULL) " +
-            "ORDER BY create_time DESC " +
+            "WHERE user_id = #{userId} AND (is_deleted = 0 OR is_deleted IS NULL) AND EXISTS (SELECT 1 FROM blog_post p WHERE p.id = blog_like.post_id AND p.status = 1 AND p.is_deleted = 0) " +
+            "ORDER BY create_time DESC, id DESC " +
             "LIMIT #{offset}, #{limit}" +
             "</script>")
-    List<BlogLike> selectPageByUserId(@Param("userId") Long userId, @Param("offset") int offset, @Param("limit") int limit);
+    List<BlogLike> selectPageByUserId(@Param("userId") Long userId, @Param("offset") long offset, @Param("limit") int limit);
 
     /**
      * 统计用户点赞记录总数（绕过 @TableLogic，兼容 is_deleted = 0 和 NULL）
      */
-    @Select("SELECT COUNT(*) FROM blog_like WHERE user_id = #{userId} AND (is_deleted = 0 OR is_deleted IS NULL)")
+    @Select("SELECT COUNT(*) FROM blog_like WHERE user_id = #{userId} AND (is_deleted = 0 OR is_deleted IS NULL) AND EXISTS (SELECT 1 FROM blog_post p WHERE p.id = blog_like.post_id AND p.status = 1 AND p.is_deleted = 0)")
     Long countByUserId(@Param("userId") Long userId);
 }

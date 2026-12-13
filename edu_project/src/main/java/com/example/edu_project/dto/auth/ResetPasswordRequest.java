@@ -6,11 +6,13 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.ToString;
 
 /**
  * 重置密码请求 DTO
  */
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 @Schema(description = "重置密码请求")
 public class ResetPasswordRequest {
 
@@ -24,7 +26,7 @@ public class ResetPasswordRequest {
     private String code;
 
     @NotBlank(message = "新密码不能为空")
-    @Size(min = 8, max = 128, message = "密码长度必须在8-128个字符之间")
+    @Size(min = 8, max = 50, message = "密码长度必须在8-50个字符之间")
     @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).+$", message = "密码必须包含大小写字母和数字")
     @Schema(description = "新密码", requiredMode = RequiredMode.REQUIRED)
     private String newPassword;

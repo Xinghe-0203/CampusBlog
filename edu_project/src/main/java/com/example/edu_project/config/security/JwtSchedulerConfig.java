@@ -16,11 +16,8 @@ public class JwtSchedulerConfig {
     @Autowired
     private JwtUtils jwtUtils;
 
-    /**
-     * 每小时清理一次过期Token黑名单
-     * 注意：生产环境建议使用Redis存储黑名单并设置TTL自动过期
-     */
-    @Scheduled(fixedRate = 3600000) // 1小时
+    /** 分批清理过期设备，避免在请求路径扫描会话表。 */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     public void cleanExpiredTokens() {
         jwtUtils.cleanExpiredTokens();
     }

@@ -18,7 +18,7 @@ const getTagSize = (count: number): string => {
 </script>
 
 <template>
-  <aside class="sidebar">
+  <aside class="sidebar" aria-label="校园发现">
     <!-- Hot Posts Card -->
     <div class="sidebar-card">
       <h3 class="sidebar-title">热门文章</h3>
@@ -53,7 +53,7 @@ const getTagSize = (count: number): string => {
         <router-link
           v-for="tag in hotTags"
           :key="tag.id"
-          :to="`/search?keyword=${encodeURIComponent(tag.name)}`"
+          :to="`/tag/${tag.id}`"
           class="tag-item"
           :style="{ fontSize: getTagSize(tag.postCount || 0) }"
         >
@@ -72,14 +72,21 @@ const getTagSize = (count: number): string => {
           <div v-for="i in 4" :key="i" class="skeleton skeleton-stat-item"></div>
         </div>
       </div>
-      <div v-else class="stats-grid">
+      <div v-else-if="stats?.postCount != null" class="stats-grid">
         <div class="stat-item">
           <div class="stat-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-              <polyline points="14 2 14 8 20 8"/>
-              <line x1="16" y1="13" x2="8" y2="13"/>
-              <line x1="16" y1="17" x2="8" y2="17"/>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="16" y1="13" x2="8" y2="13" />
+              <line x1="16" y1="17" x2="8" y2="17" />
             </svg>
           </div>
           <div class="stat-value">{{ formatNumber(stats?.postCount || 0) }}</div>
@@ -87,11 +94,18 @@ const getTagSize = (count: number): string => {
         </div>
         <div class="stat-item">
           <div class="stat-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/>
-              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
             </svg>
           </div>
           <div class="stat-value">{{ formatNumber(stats?.userCount || 0) }}</div>
@@ -99,8 +113,15 @@ const getTagSize = (count: number): string => {
         </div>
         <div class="stat-item">
           <div class="stat-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
             </svg>
           </div>
           <div class="stat-value">{{ formatNumber(stats?.commentCount || 0) }}</div>
@@ -108,15 +129,25 @@ const getTagSize = (count: number): string => {
         </div>
         <div class="stat-item">
           <div class="stat-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
-              <line x1="7" y1="7" x2="7.01" y2="7"/>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"
+              />
+              <line x1="7" y1="7" x2="7.01" y2="7" />
             </svg>
           </div>
           <div class="stat-value">{{ formatNumber(stats?.tagCount || 0) }}</div>
           <div class="stat-label">标签</div>
         </div>
       </div>
+      <p v-else class="sidebar-empty">统计暂不可用</p>
     </div>
   </aside>
 </template>
@@ -138,7 +169,7 @@ const getTagSize = (count: number): string => {
 }
 
 .sidebar-card:hover {
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.10);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
   transform: translateY(-1px);
 }
 
@@ -159,7 +190,7 @@ const getTagSize = (count: number): string => {
   left: 0;
   width: 36px;
   height: 2px;
-  background: linear-gradient(90deg, var(--purple), var(--purple-muted));
+  background: linear-gradient(90deg, var(--primary), var(--primary));
   border-radius: 1px;
 }
 
@@ -196,7 +227,7 @@ const getTagSize = (count: number): string => {
   font-size: 0.75rem;
   font-weight: 700;
   color: var(--text-muted);
-  background: var(--purple-light);
+  background: var(--primary-light);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   flex-shrink: 0;
@@ -204,10 +235,10 @@ const getTagSize = (count: number): string => {
 }
 
 .hot-rank.top {
-  background: var(--purple);
+  background: var(--primary);
   color: white;
   border-color: transparent;
-  box-shadow: 0 2px 8px rgba(105, 65, 198, 0.25);
+  box-shadow: 0 2px 8px rgba(29, 83, 166, 0.25);
 }
 
 .hot-post-title {
@@ -244,7 +275,7 @@ const getTagSize = (count: number): string => {
   padding: 6px 14px;
   font-weight: 500;
   color: var(--text-secondary);
-  background: var(--purple-light);
+  background: var(--primary-light);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
   text-decoration: none;
@@ -253,15 +284,15 @@ const getTagSize = (count: number): string => {
 }
 
 .tag-item:hover {
-  background: var(--purple);
+  background: var(--primary);
   color: white;
   transform: translateY(-2px);
-  box-shadow: 0 2px 8px rgba(105, 65, 198, 0.25);
+  box-shadow: 0 2px 8px rgba(29, 83, 166, 0.25);
 }
 
 .tag-count {
   font-size: 0.625rem;
-  color: var(--purple-muted);
+  color: var(--primary);
   font-weight: 400;
   opacity: 0.7;
 }
@@ -272,7 +303,7 @@ const getTagSize = (count: number): string => {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -295,7 +326,7 @@ const getTagSize = (count: number): string => {
 }
 
 .stat-icon {
-  color: var(--purple);
+  color: var(--primary);
   margin-bottom: 8px;
   opacity: 0.85;
 }
@@ -303,7 +334,7 @@ const getTagSize = (count: number): string => {
 .stat-value {
   font-size: 1.375rem;
   font-weight: 700;
-  color: var(--purple);
+  color: var(--primary);
   line-height: 1.2;
   margin-bottom: 4px;
 }
@@ -355,7 +386,7 @@ const getTagSize = (count: number): string => {
 
 .stats-grid-skeleton {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -364,11 +395,11 @@ const getTagSize = (count: number): string => {
   border-radius: var(--radius);
 }
 
-@media (max-width: 992px) {
+@media (max-width: 840px) {
   .sidebar {
     position: static;
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
   }
   .sidebar-card {

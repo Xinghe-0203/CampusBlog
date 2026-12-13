@@ -18,7 +18,7 @@ spring:
   # ==================== MVC 配置 ====================
   mvc:
     throw-exception-if-no-handler-found: true # 404时抛出异常，便于统一处理
-    log-request-details: true # 记录请求详情
+    log-request-details: false # 不记录认证或表单请求细节
 
   # ==================== Caffeine 本地缓存配置 ====================
   cache:
@@ -50,7 +50,7 @@ spring:
 
   # ==================== 邮件配置 ====================
   mail:
-    host: ${MAIL_HOST:smtp.example.com}
+    host: ${MAIL_HOST:}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
@@ -58,11 +58,12 @@ spring:
     properties:
       mail:
         smtp:
-          auth: true
+          auth: ${MAIL_SMTP_AUTH:true}
           starttls:
-            enable: true
+            enable: ${MAIL_STARTTLS_ENABLED:true}
           ssl:
-            enable: ${MAIL_SSL_ENABLED:true}
+            enable: ${MAIL_SSL_ENABLED:false}
+          ssl.checkserveridentity: true
           connectiontimeout: 5000
           timeout: 5000
           writetimeout: 5000
@@ -92,12 +93,14 @@ mybatis-plus:
 # ==================== 服务器配置 ====================
 server:
   port: ${SERVER_PORT:8825}  # 应用启动端口号（可通过环境变量配置）
-  servlet:
-    context-path: /api  # 应用访问路径前缀（所有接口以 /api 开头）
   compression:
     enabled: true
     mime-types: application/json,application/xml,text/html,text/css,text/javascript
     min-response-size: 1024
+
+# Spring MVC 只给 REST 控制器加前缀，保留根路径给打包的 Vue 界面。
+campus:
+  api-prefix: /api
 
 # ==================== Knife4j (Swagger) API 文档配置 ====================
 springdoc:
@@ -116,8 +119,8 @@ knife4j:
 
 # ==================== JWT 配置 ====================
 jwt:
-  # 【重要】请在 .env 文件中配置 JWT_SECRET（不能有默认值）
-  secret: ${JWT_SECRET}
+  # 未显式指定时从启动目录读取或初始化持久随机密钥。
+  secret: ${JWT_SECRET:}
   expiration: ${JWT_EXPIRATION:86400000}           # 24小时（毫秒）
   refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000}  # 7天（毫秒）
 

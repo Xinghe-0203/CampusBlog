@@ -28,6 +28,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.io.IOException;
 
@@ -100,6 +101,11 @@ public class GlobalExceptionHandler {
     /**
      * 处理404资源不存在异常
      */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Result<Void>> handleMissingStaticResource(NoResourceFoundException error) {
+        return ResponseEntity.status(404).body(Result.error(404, "资源不存在"));
+    }
+
     @ExceptionHandler(NoHandlerFoundException.class)
     public ResponseEntity<Result<Void>> handleNoHandlerFoundException(NoHandlerFoundException e) {
         log.warn("[EXCEPTION] NotFound: {}", e.getRequestURL());

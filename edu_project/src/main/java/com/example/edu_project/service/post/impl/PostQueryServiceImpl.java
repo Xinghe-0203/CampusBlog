@@ -7,22 +7,19 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.edu_project.common.enums.IsDeleted;
 import com.example.edu_project.common.enums.PostStatus;
 import com.example.edu_project.common.exception.BusinessException;
-import com.example.edu_project.config.cache.CaffeineCacheConfig;
 import com.example.edu_project.dto.post.AdminPostQueryRequest;
 import com.example.edu_project.dto.post.PostAdvancedSearchRequest;
 import com.example.edu_project.dto.post.PostQueryRequest;
 import com.example.edu_project.dto.post.SaveDraftRequest;
 import com.example.edu_project.entity.*;
 import com.example.edu_project.mapper.*;
-import com.example.edu_project.service.post.BlogTagService;
 import com.example.edu_project.service.post.PostQueryService;
 import com.example.edu_project.service.content.TopicService;
 import com.example.edu_project.vo.post.PostDetailResponse;
 import com.example.edu_project.vo.post.PostListResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cache.annotation.Cacheable;
+import org.apache.ibatis.session.SqlSessionFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,25 +33,17 @@ import java.util.stream.Collectors;
 @Service
 public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> implements PostQueryService {
 
-    @Value("${DB_TYPE:mysql}")
-    private String dbType;
-
-    private boolean isSqlite() { return "sqlite".equalsIgnoreCase(dbType); }
+    @Autowired
+    private SqlSessionFactory sqlSessions;
 
     @Autowired
     private BlogPostTagMapper blogPostTagMapper;
-
-    @Autowired
-    private BlogTagMapper blogTagMapper;
 
     @Autowired
     private SysUserMapper sysUserMapper;
 
     @Autowired
     private BlogDraftMapper blogDraftMapper;
-
-    @Autowired
-    private BlogTagService blogTagService;
 
     @Autowired
     private TopicService topicService;
@@ -79,217 +68,111 @@ public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> 
             }
         }
 
-        PostDetailResponse response = new PostDetailResponse();
-        response.setId(post.getId());
-        response.setUserId(post.getUserId());
-        response.setTitle(post.getTitle());
-        response.setSummary(post.getSummary());
-        response.setContent(post.getContent());
-        response.setCategory(post.getCategory());
-        response.setViewCount(post.getViewCount() != null ? post.getViewCount() : 0L);
-        response.setLikeCount(post.getLikeCount());
-        response.setCommentCount(post.getCommentCount());
-        response.setCollectCount(post.getCollectCount());
-        response.setStatus(post.getStatus());
-        response.setCreateTime(post.getCreateTime());
-        response.setUpdateTime(post.getUpdateTime());
-        response.setCoverImage(post.getCoverUrl());
-
-        SysUser user = sysUserMapper.selectById(post.getUserId());
-        if (user != null) {
-            response.setUsername(user.getUsername());
-            response.setNickname(user.getNickname());
-            response.setAvatar(user.getAvatar());
-        }
-
-        response.setTags(getTagsByPostId(post.getId()));
-
-        if (post.getTopicIds() != null && !post.getTopicIds().isEmpty()) {
-            try {
-                List<Long> ids = cn.hutool.json.JSONUtil.toList(post.getTopicIds(), Long.class);
-                if (!ids.isEmpty()) {
-                    response.setTopicId(ids.get(0));
-                    Topic topic = topicService.getTopicById(ids.get(0));
-                    response.setTopicName(topic.getName());
-                }
-            } catch (Exception e) {
-                response.setTopicId(null);
-                response.setTopicName(null);
-            }
-        }
-
+        SysUser author = sysUserMapper.selectOne(authorFields().eq(SysUser::getId, post.getUserId()));
+        String topic = getTopicNames(List.of(post)).get(post.getTopicId());
+        PostDetailResponse response = convertToDetailResponse(post, author, getTagsByPostId(postId), topic);
+        // Review metadata belongs to the management view, never the public response.
+        response.setReviewerId(null);
+        response.setReviewTime(null);
+        response.setRejectReason(null);
         return response;
     }
 
     @Override
-    @Cacheable(value = CaffeineCacheConfig.TRENDING_CACHE,
-            key = "'postList:' + #request.pageNum + ':' + #request.pageSize + ':' + #request.category + ':' + #request.sort")
     @Transactional(readOnly = true)
     public IPage<PostListResponse> getPostList(PostQueryRequest request) {
-        Page<BlogPost> page = new Page<>(request.getPageNum(), request.getPageSize());
-
-        LambdaQueryWrapper<BlogPost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogPost::getStatus, 1)
-                .ne(BlogPost::getIsDeleted, 1);
-
-        if (request.getKeyword() != null && !request.getKeyword().isEmpty()) {
-            wrapper.and(w -> w.like(BlogPost::getTitle, request.getKeyword())
-                    .or()
-                    .like(BlogPost::getContent, request.getKeyword()));
-        }
-
-        if (request.getCategory() != null && !request.getCategory().isEmpty()) {
-            wrapper.eq(BlogPost::getCategory, request.getCategory());
-        }
-
-        if (request.getUserId() != null) {
-            wrapper.eq(BlogPost::getUserId, request.getUserId());
-        }
-
-        if (request.getTagId() != null) {
-            LambdaQueryWrapper<BlogPostTag> tagWrapper = new LambdaQueryWrapper<>();
-            tagWrapper.eq(BlogPostTag::getTagId, request.getTagId());
-            List<BlogPostTag> taggedPosts = blogPostTagMapper.selectList(tagWrapper);
-            if (taggedPosts.isEmpty()) {
-                return new Page<>(request.getPageNum(), request.getPageSize(), 0);
-            }
-            List<Long> taggedPostIds = taggedPosts.stream()
-                    .map(BlogPostTag::getPostId)
-                    .collect(Collectors.toList());
-            wrapper.in(BlogPost::getId, taggedPostIds);
-        }
-
-        if (request.getSort() != null) {
-            switch (request.getSort()) {
-                case "hot":
-                    wrapper.orderByDesc(BlogPost::getViewCount);
-                    break;
-                case "essence":
-                    wrapper.orderByDesc(BlogPost::getLikeCount);
-                    break;
-                default:
-                    wrapper.orderByDesc(BlogPost::getCreateTime);
-                    break;
-            }
-        } else {
-            wrapper.orderByDesc(BlogPost::getCreateTime);
-        }
-
-        IPage<BlogPost> postPage = this.page(page, wrapper);
-
-        List<BlogPost> posts = postPage.getRecords();
-        if (posts.isEmpty()) {
-            return new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        }
-
-        List<Long> userIds = posts.stream()
-                .map(BlogPost::getUserId)
-                .distinct()
-                .collect(Collectors.toList());
-
-        List<Long> postIds = posts.stream()
-                .map(BlogPost::getId)
-                .collect(Collectors.toList());
-
-        Map<Long, SysUser> userMap = sysUserMapper.selectBatchIds(userIds).stream()
-                .collect(Collectors.toMap(SysUser::getId, u -> u, (a, b) -> a));
-
-        Map<Long, List<PostDetailResponse.TagVO>> postTagsMap = getTagsMapByPostIds(postIds);
-
-        Map<Long, String> topicNameMap = getTopicNamesMapByPostIds(postIds, posts);
-
-        IPage<PostListResponse> result = new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        result.setRecords(posts.stream()
-                .map(post -> convertToListResponse(post, userMap.get(post.getUserId()), postTagsMap.get(post.getId()), topicNameMap.get(post.getTopicId())))
-                .collect(Collectors.toList()));
-
-        return result;
+        return cards(request.getPageNum(), request.getPageSize(), request.getUserId(), request.getCategory(),
+                request.getKeyword(), request.getTagId(), null, request.getSort(), false);
     }
 
     @Override
     @Transactional(readOnly = true)
     public IPage<PostListResponse> advancedSearch(PostAdvancedSearchRequest request) {
-        return advancedSearchLike(request);
+        return cards(request.getPageNum(), request.getPageSize(), request.getUserId(), request.getCategory(),
+                request.getKeyword(), request.getTagId(), request.getTopicId(), request.getSortBy(), true);
     }
 
-    private IPage<PostListResponse> advancedSearchLike(PostAdvancedSearchRequest request) {
-        Page<BlogPost> page = new Page<>(request.getPageNum(), request.getPageSize());
+    @Override
+    @Transactional(readOnly = true)
+    public IPage<PostListResponse> getMyPosts(Long userId, Integer page, Integer pageSize) {
+        if (userId == null) throw new BusinessException(401, "用户未登录");
+        return cards(page, pageSize, userId, null, null, null, null, "latest", false);
+    }
 
-        LambdaQueryWrapper<BlogPost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogPost::getStatus, 1)
-                .ne(BlogPost::getIsDeleted, 1);
-
-        if (request.getKeyword() != null && !request.getKeyword().trim().isEmpty()) {
-            wrapper.and(w -> w.like(BlogPost::getTitle, request.getKeyword())
-                    .or()
-                    .like(BlogPost::getContent, request.getKeyword())
-                    .or()
-                    .like(BlogPost::getSummary, request.getKeyword()));
+    // Public cards never project bodies or review fields. Filter before pagination;
+    // neither author-specific results nor arbitrary search strings enter a global cache.
+    private IPage<PostListResponse> cards(Integer number, Integer size, Long author, String category,
+                                          String keyword, Long tag, Long topic, String sort, boolean advanced) {
+        LambdaQueryWrapper<BlogPost> q = criteria(keyword, category, author, advanced)
+                .select(BlogPost::getId, BlogPost::getUserId, BlogPost::getTitle, BlogPost::getSummary,
+                        BlogPost::getCategory, BlogPost::getTopicIds, BlogPost::getViewCount, BlogPost::getLikeCount,
+                        BlogPost::getCommentCount, BlogPost::getCollectCount, BlogPost::getShareCount,
+                        BlogPost::getCreateTime, BlogPost::getCoverUrl)
+                .eq(BlogPost::getStatus, PostStatus.PUBLISHED.getValue());
+        if (tag != null) {
+            q.apply("id IN (SELECT pt.post_id FROM blog_post_tag pt JOIN blog_tag t ON t.id = pt.tag_id "
+                    + "WHERE pt.is_deleted = 0 AND t.is_deleted = 0 AND pt.tag_id = {0})", tag);
         }
-
-        if (request.getCategory() != null && !request.getCategory().trim().isEmpty()) {
-            wrapper.eq(BlogPost::getCategory, request.getCategory());
-        }
-
-        if (request.getUserId() != null) {
-            wrapper.eq(BlogPost::getUserId, request.getUserId());
-        }
-
-        if (request.getTagId() != null) {
-            LambdaQueryWrapper<BlogPostTag> tagWrapper = new LambdaQueryWrapper<>();
-            tagWrapper.eq(BlogPostTag::getTagId, request.getTagId());
-            List<BlogPostTag> taggedPosts = blogPostTagMapper.selectList(tagWrapper);
-            if (taggedPosts.isEmpty()) {
-                return new Page<>(request.getPageNum(), request.getPageSize(), 0);
-            }
-            List<Long> taggedPostIds = taggedPosts.stream()
-                    .map(BlogPostTag::getPostId)
-                    .collect(Collectors.toList());
-            wrapper.in(BlogPost::getId, taggedPostIds);
-        }
-
-        if (request.getTopicId() != null) {
-            if (isSqlite()) {
-                wrapper.apply("EXISTS (SELECT 1 FROM json_each(topic_ids) WHERE CAST(value AS INTEGER) = {0})", request.getTopicId());
+        if (topic != null) {
+            q.apply("EXISTS (SELECT 1 FROM blog_topic WHERE id = {0} AND status = 1 AND is_deleted = 0)", topic);
+            String dialect = sqlSessions.getConfiguration().getDatabaseId();
+            if ("sqlite".equals(dialect)) {
+                q.apply("EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(topic_ids) THEN topic_ids "
+                        + "ELSE '[]' END) item WHERE item.type = 'integer' AND item.value = {0})", topic);
+            } else if ("mysql".equals(dialect)) {
+                q.apply("JSON_CONTAINS(topic_ids, CAST({0} AS JSON))", topic);
             } else {
-                wrapper.apply("JSON_CONTAINS(topic_ids, CAST({0} AS JSON))", request.getTopicId());
+                q.apply("REGEXP_LIKE(topic_ids, {0})", "(?:\\[|,)\\s*" + topic + "\\s*(?:,|\\])");
             }
         }
+        if ("hot".equals(sort) || "view".equalsIgnoreCase(sort)) q.orderByDesc(BlogPost::getViewCount);
+        else if ("essence".equals(sort) || "like".equalsIgnoreCase(sort)) q.orderByDesc(BlogPost::getLikeCount);
+        else q.orderByDesc(BlogPost::getCreateTime);
+        return assemble(page(new Page<>(positive(number, 1), positive(size, 10)), q.orderByDesc(BlogPost::getId)),
+                this::convertToListResponse);
+    }
 
-        String sortBy = request.getSortBy();
-        if ("view".equalsIgnoreCase(sortBy)) {
-            wrapper.orderByDesc(BlogPost::getViewCount);
-        } else if ("like".equalsIgnoreCase(sortBy)) {
-            wrapper.orderByDesc(BlogPost::getLikeCount);
-        } else {
-            wrapper.orderByDesc(BlogPost::getCreateTime);
+    private int positive(Integer value, int fallback) {
+        return value == null || value < 1 ? fallback : value;
+    }
+
+    private LambdaQueryWrapper<BlogPost> criteria(String keyword, String category, Long author, boolean summary) {
+        LambdaQueryWrapper<BlogPost> q = new LambdaQueryWrapper<>();
+        if (keyword != null && !keyword.isBlank()) {
+            String pattern = contains(keyword.trim());
+            q.and(w -> w.apply("title LIKE {0} ESCAPE '!'", pattern)
+                    .or().apply("content LIKE {0} ESCAPE '!'", pattern)
+                    .or(summary).apply(summary, "summary LIKE {0} ESCAPE '!'", pattern));
         }
+        if (category != null && !category.isBlank()) q.eq(BlogPost::getCategory, category.trim());
+        return q.eq(author != null, BlogPost::getUserId, author);
+    }
 
-        IPage<BlogPost> postPage = this.page(page, wrapper);
+    private String contains(String text) {
+        return "%" + text.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
 
-        List<BlogPost> posts = postPage.getRecords();
-        if (posts.isEmpty()) {
-            return new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        }
+    private LambdaQueryWrapper<SysUser> authorFields() {
+        return new LambdaQueryWrapper<SysUser>().select(SysUser::getId, SysUser::getUsername,
+                SysUser::getNickname, SysUser::getAvatar);
+    }
 
-        List<Long> userIds = posts.stream()
-                .map(BlogPost::getUserId)
-                .distinct()
-                .collect(Collectors.toList());
-        List<Long> postIds = posts.stream()
-                .map(BlogPost::getId)
-                .collect(Collectors.toList());
+    @FunctionalInterface
+    private interface Row<T> {
+        T convert(BlogPost post, SysUser author, List<PostDetailResponse.TagVO> tags, String topicName);
+    }
 
-        Map<Long, SysUser> userMap = sysUserMapper.selectBatchIds(userIds).stream()
-                .collect(Collectors.toMap(SysUser::getId, u -> u, (a, b) -> a));
-        Map<Long, List<PostDetailResponse.TagVO>> postTagsMap = getTagsMapByPostIds(postIds);
-        Map<Long, String> topicNameMap = getTopicNamesMapByPostIds(postIds, posts);
-
-        IPage<PostListResponse> result = new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        result.setRecords(posts.stream()
-                .map(post -> convertToListResponse(post, userMap.get(post.getUserId()), postTagsMap.get(post.getId()), topicNameMap.get(post.getTopicId())))
-                .collect(Collectors.toList()));
-
+    private <T> IPage<T> assemble(IPage<BlogPost> page, Row<T> row) {
+        List<BlogPost> posts = page.getRecords();
+        Page<T> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        if (posts.isEmpty()) return result;
+        List<Long> authors = posts.stream().map(BlogPost::getUserId).distinct().toList();
+        Map<Long, SysUser> users = sysUserMapper.selectList(authorFields().in(SysUser::getId, authors))
+                .stream().collect(Collectors.toMap(SysUser::getId, u -> u));
+        Map<Long, List<PostDetailResponse.TagVO>> tags = getTagsMapByPostIds(posts.stream().map(BlogPost::getId).toList());
+        Map<Long, String> topics = getTopicNames(posts);
+        result.setRecords(posts.stream().map(p -> row.convert(p, users.get(p.getUserId()),
+                tags.get(p.getId()), topics.get(p.getTopicId()))).toList());
         return result;
     }
 
@@ -311,11 +194,11 @@ public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> 
         LambdaQueryWrapper<BlogPost> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogPost::getStatus, 1)
                 .ne(BlogPost::getIsDeleted, 1)
-                .like(BlogPost::getTitle, keyword.trim())
+                .apply("title LIKE {0} ESCAPE '!'", contains(keyword.trim()))
                 .select(BlogPost::getTitle)
-                .orderByDesc(BlogPost::getViewCount);
+                .orderByDesc(BlogPost::getViewCount, BlogPost::getId);
 
-        List<BlogPost> posts = this.page(new Page<>(1, 10), wrapper).getRecords();
+        List<BlogPost> posts = this.page(new Page<>(1, 10, false), wrapper).getRecords();
         return posts.stream()
                 .map(BlogPost::getTitle)
                 .collect(Collectors.toList());
@@ -323,146 +206,22 @@ public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> 
 
     @Override
     @Transactional(readOnly = true)
-    public IPage<PostListResponse> getMyPosts(Long userId, Integer page, Integer pageSize) {
-        if (page == null || page < 1) page = 1;
-        if (pageSize == null || pageSize < 1) pageSize = 10;
-        Page<BlogPost> pageObj = new Page<>(page, pageSize);
-
-        LambdaQueryWrapper<BlogPost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogPost::getUserId, userId)
-                .eq(BlogPost::getStatus, 1)
-                .ne(BlogPost::getIsDeleted, 1)
-                .orderByDesc(BlogPost::getCreateTime);
-
-        IPage<BlogPost> postPage = this.page(pageObj, wrapper);
-
-        List<BlogPost> posts = postPage.getRecords();
-        if (posts.isEmpty()) {
-            return new Page<>(page, pageSize, 0);
-        }
-
-        List<Long> postIds = posts.stream()
-                .map(BlogPost::getId)
-                .collect(Collectors.toList());
-
-        Map<Long, List<PostDetailResponse.TagVO>> postTagsMap = getTagsMapByPostIds(postIds);
-
-        Map<Long, String> topicNameMap = getTopicNamesMapByPostIds(postIds, posts);
-
-        SysUser user = sysUserMapper.selectById(userId);
-
-        IPage<PostListResponse> result = new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        result.setRecords(posts.stream()
-                .map(post -> convertToListResponse(post, user, postTagsMap.get(post.getId()), topicNameMap.get(post.getTopicId())))
-                .collect(Collectors.toList()));
-
-        return result;
-    }
-
-    @Override
-    @Transactional(readOnly = true)
     public IPage<PostDetailResponse> getAdminPostList(AdminPostQueryRequest request) {
-        Page<BlogPost> page = new Page<>(request.getPageNum(), request.getPageSize());
-
-        LambdaQueryWrapper<BlogPost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.ne(BlogPost::getIsDeleted, 1);
-
-        if (request.getKeyword() != null && !request.getKeyword().trim().isEmpty()) {
-            wrapper.and(w -> w.like(BlogPost::getTitle, request.getKeyword().trim())
-                    .or()
-                    .like(BlogPost::getContent, request.getKeyword().trim()));
-        }
-        if (request.getStatus() != null) {
-            wrapper.eq(BlogPost::getStatus, request.getStatus());
-        }
-        if (request.getUserId() != null) {
-            wrapper.eq(BlogPost::getUserId, request.getUserId());
-        }
-        if (request.getCategory() != null && !request.getCategory().trim().isEmpty()) {
-            wrapper.eq(BlogPost::getCategory, request.getCategory().trim());
-        }
-
-        wrapper.orderByDesc(BlogPost::getCreateTime);
-
-        IPage<BlogPost> postPage = this.page(page, wrapper);
-
-        List<BlogPost> posts = postPage.getRecords();
-        if (posts.isEmpty()) {
-            return new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        }
-
-        List<Long> userIds = posts.stream()
-                .map(BlogPost::getUserId)
-                .distinct()
-                .collect(Collectors.toList());
-
-        List<Long> postIds = posts.stream()
-                .map(BlogPost::getId)
-                .collect(Collectors.toList());
-
-        Map<Long, SysUser> userMap = sysUserMapper.selectBatchIds(userIds).stream()
-                .collect(Collectors.toMap(SysUser::getId, u -> u, (a, b) -> a));
-
-        Map<Long, List<PostDetailResponse.TagVO>> postTagsMap = getTagsMapByPostIds(postIds);
-
-        Map<Long, String> topicNameMap = getTopicNamesMapByPostIds(postIds, posts);
-
-        IPage<PostDetailResponse> result = new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        result.setRecords(posts.stream()
-                .map(post -> convertToDetailResponse(post, userMap.get(post.getUserId()), postTagsMap.get(post.getId()), topicNameMap.get(post.getTopicId())))
-                .collect(Collectors.toList()));
-
-        return result;
+        LambdaQueryWrapper<BlogPost> q = criteria(request.getKeyword(), request.getCategory(), request.getUserId(), false);
+        q.eq(request.getStatus() != null, BlogPost::getStatus, request.getStatus());
+        return details(request.getPageNum(), request.getPageSize(), q);
     }
 
     @Override
     @Transactional(readOnly = true)
     public IPage<PostDetailResponse> getReviewList(String keyword, Integer page, Integer pageSize) {
-        if (page == null || page < 1) page = 1;
-        if (pageSize == null || pageSize < 1) pageSize = 10;
-        Page<BlogPost> pageObj = new Page<>(page, pageSize);
+        return details(page, pageSize, criteria(keyword, null, null, false)
+                .eq(BlogPost::getStatus, PostStatus.PENDING_REVIEW.getValue()));
+    }
 
-        LambdaQueryWrapper<BlogPost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogPost::getStatus, 0)
-                .ne(BlogPost::getIsDeleted, 1);
-
-        if (keyword != null && !keyword.trim().isEmpty()) {
-            wrapper.and(w -> w.like(BlogPost::getTitle, keyword.trim())
-                    .or()
-                    .like(BlogPost::getContent, keyword.trim()));
-        }
-
-        wrapper.orderByDesc(BlogPost::getCreateTime);
-
-        IPage<BlogPost> postPage = this.page(pageObj, wrapper);
-
-        List<BlogPost> posts = postPage.getRecords();
-        if (posts.isEmpty()) {
-            return new Page<>(page, pageSize, 0);
-        }
-
-        List<Long> userIds = posts.stream()
-                .map(BlogPost::getUserId)
-                .distinct()
-                .collect(Collectors.toList());
-
-        List<Long> postIds = posts.stream()
-                .map(BlogPost::getId)
-                .collect(Collectors.toList());
-
-        Map<Long, SysUser> userMap = sysUserMapper.selectBatchIds(userIds).stream()
-                .collect(Collectors.toMap(SysUser::getId, u -> u, (a, b) -> a));
-
-        Map<Long, List<PostDetailResponse.TagVO>> postTagsMap = getTagsMapByPostIds(postIds);
-
-        Map<Long, String> topicNameMap = getTopicNamesMapByPostIds(postIds, posts);
-
-        IPage<PostDetailResponse> result = new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        result.setRecords(posts.stream()
-                .map(post -> convertToDetailResponse(post, userMap.get(post.getUserId()), postTagsMap.get(post.getId()), topicNameMap.get(post.getTopicId())))
-                .collect(Collectors.toList()));
-
-        return result;
+    private IPage<PostDetailResponse> details(Integer number, Integer size, LambdaQueryWrapper<BlogPost> q) {
+        q.orderByDesc(BlogPost::getCreateTime, BlogPost::getId);
+        return assemble(page(new Page<>(positive(number, 1), positive(size, 10)), q), this::convertToDetailResponse);
     }
 
     @Override
@@ -474,7 +233,7 @@ public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> 
 
         LambdaQueryWrapper<BlogDraft> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogDraft::getUserId, userId)
-                .orderByDesc(BlogDraft::getUpdateTime);
+                .orderByDesc(BlogDraft::getUpdateTime, BlogDraft::getId);
 
         IPage<BlogDraft> draftPage = blogDraftMapper.selectPage(pageObj, wrapper);
 
@@ -491,7 +250,7 @@ public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> 
     public SaveDraftRequest getLatestDraft(Long userId) {
         LambdaQueryWrapper<BlogDraft> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogDraft::getUserId, userId)
-                .orderByDesc(BlogDraft::getUpdateTime)
+                .orderByDesc(BlogDraft::getUpdateTime, BlogDraft::getId)
                 .last("LIMIT 1");
         BlogDraft draft = blogDraftMapper.selectOne(wrapper);
 
@@ -517,91 +276,30 @@ public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> 
     }
 
     @Override
-    @Cacheable(value = CaffeineCacheConfig.CATEGORY_CACHE, key = "'postTags:' + #postIds.![#this].sort().join(',')")
+    @Transactional(readOnly = true)
     public Map<Long, List<PostDetailResponse.TagVO>> getTagsMapByPostIds(List<Long> postIds) {
-        if (postIds == null || postIds.isEmpty()) {
-            return Collections.emptyMap();
+        if (postIds == null || postIds.isEmpty()) return Map.of();
+        Map<Long, List<PostDetailResponse.TagVO>> tags = new HashMap<>();
+        for (var link : blogPostTagMapper.selectActiveTags(postIds)) {
+            PostDetailResponse.TagVO tag = new PostDetailResponse.TagVO();
+            tag.setId(link.tagId());
+            tag.setName(link.name());
+            tags.computeIfAbsent(link.postId(), unused -> new ArrayList<>()).add(tag);
         }
-
-        LambdaQueryWrapper<BlogPostTag> postTagWrapper = new LambdaQueryWrapper<>();
-        postTagWrapper.in(BlogPostTag::getPostId, postIds);
-        List<BlogPostTag> postTags = blogPostTagMapper.selectList(postTagWrapper);
-
-        if (postTags == null || postTags.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        List<Long> tagIds = postTags.stream()
-                .map(BlogPostTag::getTagId)
-                .distinct()
-                .collect(Collectors.toList());
-
-        List<BlogTag> tags = blogTagMapper.selectBatchIds(tagIds);
-        Map<Long, String> tagNameMap = tags.stream()
-                .collect(Collectors.toMap(BlogTag::getId, BlogTag::getName, (a, b) -> a));
-
-        return postTags.stream()
-                .collect(Collectors.groupingBy(
-                        BlogPostTag::getPostId,
-                        Collectors.mapping(tag -> {
-                            PostDetailResponse.TagVO tagVO = new PostDetailResponse.TagVO();
-                            tagVO.setId(tag.getTagId());
-                            tagVO.setName(tagNameMap.get(tag.getTagId()));
-                            return tagVO;
-                        }, Collectors.toList())
-                ));
+        return tags;
     }
 
     @Override
-    @Cacheable(value = CaffeineCacheConfig.CATEGORY_CACHE, key = "'tagsByPost:' + #postId")
+    @Transactional(readOnly = true)
     public List<PostDetailResponse.TagVO> getTagsByPostId(Long postId) {
-        LambdaQueryWrapper<BlogPostTag> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogPostTag::getPostId, postId);
-        List<BlogPostTag> postTags = blogPostTagMapper.selectList(wrapper);
-
-        if (postTags == null || postTags.isEmpty()) {
-            return new ArrayList<>();
-        }
-
-        List<Long> tagIds = postTags.stream()
-                .map(BlogPostTag::getTagId)
-                .collect(Collectors.toList());
-
-        List<BlogTag> tags = blogTagMapper.selectBatchIds(tagIds);
-
-        return tags.stream()
-                .map(tag -> {
-                    PostDetailResponse.TagVO tagVO = new PostDetailResponse.TagVO();
-                    tagVO.setId(tag.getId());
-                    tagVO.setName(tag.getName());
-                    return tagVO;
-                })
-                .collect(Collectors.toList());
+        return getTagsMapByPostIds(List.of(postId)).getOrDefault(postId, List.of());
     }
 
-    // ==================== Private helper methods ====================
-
-    private Map<Long, String> getTopicNamesMapByPostIds(List<Long> postIds, List<BlogPost> posts) {
-        Map<Long, String> map = new HashMap<>();
-        List<Long> allTopicIds = new ArrayList<>();
-        for (BlogPost post : posts) {
-            if (post.getTopicIds() != null && !post.getTopicIds().isEmpty()) {
-                try {
-                    List<Long> ids = cn.hutool.json.JSONUtil.toList(post.getTopicIds(), Long.class);
-                    allTopicIds.addAll(ids);
-                } catch (Exception e) {
-                    // ignore parse errors
-                }
-            }
-        }
-        if (allTopicIds.isEmpty()) {
-            return map;
-        }
-        List<Topic> topics = topicService.listByIds(allTopicIds.stream().distinct().collect(Collectors.toList()));
-        // 过滤掉已禁用的话题
-        return topics.stream()
-                .filter(t -> t.getStatus() != null && t.getStatus() == 1)
-                .collect(Collectors.toMap(Topic::getId, Topic::getName, (a, b) -> a));
+    private Map<Long, String> getTopicNames(List<BlogPost> posts) {
+        List<Long> ids = posts.stream().map(BlogPost::getTopicId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return new HashMap<>();
+        return topicService.listByIds(ids).stream().filter(t -> Objects.equals(t.getStatus(), 1))
+                .collect(Collectors.toMap(Topic::getId, Topic::getName));
     }
 
     private void setCommonPostFields(PostListResponse response, BlogPost post, SysUser user, List<PostDetailResponse.TagVO> tags, String topicName) {
@@ -617,16 +315,7 @@ public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> 
         response.setShareCount(post.getShareCount());
         response.setCreateTime(post.getCreateTime());
         response.setCoverImage(post.getCoverUrl());
-        if (post.getTopicIds() != null && !post.getTopicIds().isEmpty()) {
-            try {
-                List<Long> ids = cn.hutool.json.JSONUtil.toList(post.getTopicIds(), Long.class);
-                if (!ids.isEmpty()) {
-                    response.setTopicId(ids.get(0));
-                }
-            } catch (Exception e) {
-                response.setTopicId(null);
-            }
-        }
+        response.setTopicId(topicName == null ? null : post.getTopicId());
         response.setTopicName(topicName);
 
         if (user != null) {
@@ -672,7 +361,7 @@ public class PostQueryServiceImpl extends ServiceImpl<BlogPostMapper, BlogPost> 
         response.setCreateTime(post.getCreateTime());
         response.setUpdateTime(post.getUpdateTime());
         response.setCoverImage(post.getCoverUrl());
-        response.setTopicId(post.getTopicId());
+        response.setTopicId(topicName == null ? null : post.getTopicId());
         response.setTopicName(topicName);
 
         if (user != null) {

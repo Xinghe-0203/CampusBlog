@@ -6,11 +6,13 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.ToString;
 
 /**
  * 发送注册验证码请求 DTO
  */
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 @Schema(description = "发送注册验证码请求")
 public class SendRegisterCodeRequest {
 

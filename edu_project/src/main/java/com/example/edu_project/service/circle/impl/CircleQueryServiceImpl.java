@@ -7,18 +7,14 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.edu_project.common.enums.BooleanStatus;
 import com.example.edu_project.common.enums.PostStatus;
-import com.example.edu_project.common.enums.Visibility;
 import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.entity.*;
 import com.example.edu_project.mapper.*;
 import com.example.edu_project.service.circle.CircleQueryService;
-import com.example.edu_project.service.social.FollowService;
 import com.example.edu_project.service.content.TopicService;
 import com.example.edu_project.utils.TimeUtils;
 import com.example.edu_project.vo.circle.CirclePostVO;
-import com.example.edu_project.vo.user.UserVO;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,97 +25,51 @@ import java.util.stream.Collectors;
  * 校友圈查询服务实现 — 负责圈子查询、搜索
  */
 @Service
+@RequiredArgsConstructor
 public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost> implements CircleQueryService {
 
-    @Value("${DB_TYPE:mysql}")
-    private String dbType;
+    private final org.apache.ibatis.session.SqlSessionFactory sessionFactory;
+    private final SysUserMapper sysUserMapper;
+    private final CircleVisibility visibility;
+    private final CircleLikeMapper circleLikeMapper;
+    private final CircleRepostMapper circleRepostMapper;
+    private final TopicService topicService;
 
-    private boolean isSqlite() { return "sqlite".equalsIgnoreCase(dbType); }
-
-    @Autowired
-    private SysUserMapper sysUserMapper;
-
-    @Autowired
-    private FollowService followService;
-
-    @Autowired
-    private CircleLikeMapper circleLikeMapper;
-
-    @Autowired
-    private CircleRepostMapper circleRepostMapper;
-
-    @Autowired
-    private TopicService topicService;
-
-    @Autowired
-    private TopicMapper topicMapper;
+    private List<CirclePostVO> feed(LambdaQueryWrapper<CirclePost> query, int page, int size,
+                                    Long viewer, boolean pinnedFirst) {
+        query.orderByDesc(pinnedFirst, CirclePost::getIsTop)
+                .orderByDesc(CirclePost::getCreateTime, CirclePost::getId);
+        // 列表接口只返回本页记录，跳过无用的 COUNT。
+        return convertToVOList(page(new Page<>(page, size, false), query).getRecords(), viewer);
+    }
 
     @Override
     @Transactional(readOnly = true)
     public List<CirclePostVO> getRecommendFeed(int page, int pageSize, Long currentUserId) {
-        LambdaQueryWrapper<CirclePost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CirclePost::getStatus, 1)
-                .and(w -> w.eq(CirclePost::getVisibility, 0)
-                        .or(currentUserId != null, w2 -> w2
-                                .eq(CirclePost::getUserId, currentUserId)
-                                .ne(CirclePost::getVisibility, 0)))
-                .orderByDesc(CirclePost::getIsTop)
-                .orderByDesc(CirclePost::getCreateTime);
-
-        List<CirclePost> posts = this.page(
-                new Page<>(page, pageSize),
-                wrapper
-        ).getRecords();
-
-        return convertToVOList(posts, currentUserId);
+        return feed(visibility.visibleTo(currentUserId), page, pageSize, currentUserId, true);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<CirclePostVO> getFollowingFeed(int page, int pageSize, Long userId) {
-        List<UserVO> followingList = followService.getFollowing(userId);
-        if (followingList.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<Long> followingUserIds = followingList.stream()
-                .map(UserVO::getId)
-                .collect(Collectors.toList());
-
-        LambdaQueryWrapper<CirclePost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CirclePost::getStatus, 1)
-                .in(CirclePost::getUserId, followingUserIds)
-                .and(w -> w
-                        .eq(CirclePost::getVisibility, 0)
-                        .or()
-                        .eq(CirclePost::getVisibility, 1)
-                        .or()
-                        .eq(CirclePost::getVisibility, 2).eq(CirclePost::getUserId, userId))
-                .orderByDesc(CirclePost::getIsTop)
-                .orderByDesc(CirclePost::getCreateTime);
-
-        List<CirclePost> posts = this.page(
-                new Page<>(page, pageSize),
-                wrapper
-        ).getRecords();
-
-        return convertToVOList(posts, userId);
+        if (userId == null) return List.of();
+        return feed(visibility.following(userId), page, pageSize, userId, true);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public CirclePostVO getPostDetail(Long postId, Long currentUserId) {
         CirclePost post = this.getById(postId);
-        if (post == null) {
+        if (post == null || !Objects.equals(post.getStatus(), 1)) {
             throw new BusinessException(404, "动态不存在");
         }
 
-        if (!canViewPost(post, currentUserId)) {
+        if (!visibility.mayRead(post, currentUserId)) {
             throw new BusinessException(403, "无权查看此动态");
         }
 
         baseMapper.incrementViewCount(postId);
-        post.setViewCount(post.getViewCount() + 1);
+        post.setViewCount(Objects.requireNonNullElse(post.getViewCount(), 0L) + 1);
 
         List<CirclePost> posts = Collections.singletonList(post);
         List<CirclePostVO> voList = convertToVOList(posts, currentUserId);
@@ -136,27 +86,8 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
             throw new BusinessException(400, "搜索关键词不能超过200字符");
         }
 
-        List<Long> followingIds = currentUserId != null
-                ? followService.getFollowing(currentUserId).stream().map(UserVO::getId).collect(Collectors.toList())
-                : Collections.emptyList();
-
-        LambdaQueryWrapper<CirclePost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CirclePost::getStatus, 1)
-                .and(w -> w.eq(CirclePost::getVisibility, 0)
-                        .or(currentUserId != null, w2 -> w2
-                                .eq(CirclePost::getUserId, currentUserId))
-                        .or(currentUserId != null && !followingIds.isEmpty(), w3 -> w3
-                                .eq(CirclePost::getVisibility, 1)
-                                .in(CirclePost::getUserId, followingIds)))
-                .like(CirclePost::getContent, keyword.trim())
-                .orderByDesc(CirclePost::getCreateTime);
-
-        List<CirclePost> posts = this.page(
-                new Page<>(page, pageSize),
-                wrapper
-        ).getRecords();
-
-        return convertToVOList(posts, currentUserId);
+        return feed(visibility.visibleTo(currentUserId).like(CirclePost::getContent, keyword.trim()),
+                page, pageSize, currentUserId, false);
     }
 
     @Override
@@ -167,64 +98,30 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
             throw new BusinessException(404, "话题不存在");
         }
 
-        LambdaQueryWrapper<CirclePost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CirclePost::getStatus, 1)
-                .and(w -> w.eq(CirclePost::getVisibility, 0)
-                        .or(currentUserId != null, w2 -> w2
-                                .eq(CirclePost::getUserId, currentUserId)))
-                .apply(isSqlite()
-                ? "EXISTS (SELECT 1 FROM json_each(topic_ids) WHERE CAST(value AS INTEGER) = {0})"
-                : "JSON_CONTAINS(JSON_UNQUOTE(topic_ids), CAST({0} AS JSON))", topicId)
-                .orderByDesc(CirclePost::getIsTop)
-                .orderByDesc(CirclePost::getCreateTime);
-
-        List<CirclePost> posts = this.page(
-                new Page<>(page, pageSize),
-                wrapper
-        ).getRecords();
-
-        return convertToVOList(posts, currentUserId);
+        String dialect = sessionFactory.getConfiguration().getDatabaseId();
+        LambdaQueryWrapper<CirclePost> query = visibility.visibleTo(currentUserId);
+        if ("sqlite".equals(dialect)) {
+            query.apply("EXISTS (SELECT 1 FROM json_each(blog_circle_post.topic_ids) "
+                    + "WHERE CAST(value AS INTEGER) = {0})", topicId);
+        } else if ("mysql".equals(dialect)) {
+            query.apply("JSON_CONTAINS(topic_ids, CAST({0} AS JSON))", topicId);
+        } else {
+            // H2 的测试表使用文本 JSON，保留完整数字边界，避免 2 匹配 12。
+            query.apply("REPLACE(REPLACE(REPLACE(topic_ids, ' ', ''), '[', ','), ']', ',') LIKE {0}",
+                    "%," + topicId + ",%");
+        }
+        return feed(query, page, pageSize, currentUserId, true);
     }
 
     @Override
     @Transactional(readOnly = true)
     public IPage<CirclePostVO> getUserPosts(Long targetUserId, int page, int pageSize, Long currentUserId) {
-        Page<CirclePost> pageObj = new Page<>(page, pageSize);
-        LambdaQueryWrapper<CirclePost> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CirclePost::getUserId, targetUserId)
-                .eq(CirclePost::getStatus, 1)
-                .and(w -> w.eq(CirclePost::getVisibility, 0)
-                        .or(currentUserId != null && currentUserId.equals(targetUserId), w2 -> w2
-                                .eq(CirclePost::getUserId, targetUserId)))
-                .orderByDesc(CirclePost::getCreateTime);
-
-        IPage<CirclePost> postPage = this.page(pageObj, wrapper);
-
-        List<CirclePostVO> voList = convertToVOList(postPage.getRecords(), currentUserId);
+        IPage<CirclePost> postPage = this.page(new Page<>(page, pageSize),
+                visibility.visibleTo(currentUserId).eq(CirclePost::getUserId, targetUserId)
+                        .orderByDesc(CirclePost::getCreateTime, CirclePost::getId));
         IPage<CirclePostVO> result = new Page<>(postPage.getCurrent(), postPage.getSize(), postPage.getTotal());
-        result.setRecords(voList);
+        result.setRecords(convertToVOList(postPage.getRecords(), currentUserId));
         return result;
-    }
-
-    // ==================== 私有辅助方法 ====================
-
-    private boolean canViewPost(CirclePost post, Long currentUserId) {
-        if (currentUserId != null && post.getUserId() != null && post.getUserId().equals(currentUserId)) {
-            return true;
-        }
-
-        if (post.getVisibility() == null || post.getVisibility() == Visibility.PUBLIC.getValue()) {
-            return true;
-        }
-
-        if (post.getVisibility() == Visibility.FOLLOWERS.getValue()) {
-            if (currentUserId == null) {
-                return false;
-            }
-            return followService.isFollowing(post.getUserId(), currentUserId);
-        }
-
-        return false;
     }
 
     private List<CirclePostVO> convertToVOList(List<CirclePost> posts, Long currentUserId) {
@@ -261,12 +158,6 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
             if (post.getRepostUserId() != null) userIds.add(post.getRepostUserId());
         });
 
-        Map<Long, SysUser> userMap = new HashMap<>();
-        if (!userIds.isEmpty()) {
-            sysUserMapper.selectBatchIds(userIds)
-                    .forEach(user -> userMap.put(user.getId(), user));
-        }
-
         List<Long> repostIds = posts.stream()
                 .map(CirclePost::getRepostId)
                 .filter(Objects::nonNull)
@@ -274,10 +165,16 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
 
         Map<Long, CirclePost> repostPostMap = new HashMap<>();
         if (!repostIds.isEmpty()) {
-            this.listByIds(repostIds).forEach(post -> repostPostMap.put(post.getId(), post));
+            this.list(visibility.visibleTo(currentUserId).in(CirclePost::getId, repostIds)).forEach(post -> {
+                repostPostMap.put(post.getId(), post);
+                userIds.add(post.getUserId());
+            });
         }
 
-        final Map<Long, CirclePost> finalRepostPostMap = repostPostMap;
+        Map<Long, SysUser> userMap = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            sysUserMapper.selectBatchIds(userIds).forEach(user -> userMap.put(user.getId(), user));
+        }
 
         Map<Long, String> topicNameMap = new HashMap<>();
         Set<Long> allTopicIds = posts.stream()
@@ -331,37 +228,34 @@ public class CircleQueryServiceImpl extends ServiceImpl<CirclePostMapper, Circle
             }
 
             if (post.getRepostId() != null) {
-                CirclePost repostPost = finalRepostPostMap.get(post.getRepostId());
+                CirclePost repostPost = repostPostMap.get(post.getRepostId());
                 if (repostPost != null) {
-                    if (canViewPost(repostPost, currentUserId)) {
-                        CirclePostVO repostVO = new CirclePostVO();
-                        repostVO.setId(repostPost.getId());
-                        repostVO.setContent(repostPost.getContent());
-                        repostVO.setContentType(repostPost.getContentType());
-                        repostVO.setVisibility(repostPost.getVisibility());
-                        repostVO.setAllowComment(repostPost.getAllowComment());
-                        repostVO.setAllowRepost(repostPost.getAllowRepost());
+                    CirclePostVO repostVO = new CirclePostVO();
+                    repostVO.setId(repostPost.getId());
+                    repostVO.setContent(repostPost.getContent());
+                    repostVO.setContentType(repostPost.getContentType());
+                    repostVO.setVisibility(repostPost.getVisibility());
+                    repostVO.setAllowComment(repostPost.getAllowComment());
+                    repostVO.setAllowRepost(repostPost.getAllowRepost());
 
-                        SysUser repostUser = userMap.get(repostPost.getUserId());
-                        if (repostUser != null) {
-                            repostVO.setUserId(repostUser.getId());
-                            repostVO.setUserUsername(repostUser.getUsername());
-                            repostVO.setUserNickname(repostUser.getNickname());
-                            repostVO.setUserAvatar(repostUser.getAvatar());
-                        }
-
-                        if (StrUtil.isNotBlank(repostPost.getImageUrls())) {
-                            repostVO.setImages(cn.hutool.json.JSONUtil.toList(repostPost.getImageUrls(), String.class));
-                        }
-
-                        repostVO.setCreateTime(repostPost.getCreateTime());
-                        repostVO.setTimeAgo(TimeUtils.getTimeAgo(repostPost.getCreateTime()));
-
-                        vo.setRepostPost(repostVO);
-                    } else {
-                        vo.setRepostPost(null);
-                        vo.setOriginalPostHidden(true);
+                    SysUser repostUser = userMap.get(repostPost.getUserId());
+                    if (repostUser != null) {
+                        repostVO.setUserId(repostUser.getId());
+                        repostVO.setUserUsername(repostUser.getUsername());
+                        repostVO.setUserNickname(repostUser.getNickname());
+                        repostVO.setUserAvatar(repostUser.getAvatar());
                     }
+
+                    if (StrUtil.isNotBlank(repostPost.getImageUrls())) {
+                        repostVO.setImages(cn.hutool.json.JSONUtil.toList(repostPost.getImageUrls(), String.class));
+                    }
+
+                    repostVO.setCreateTime(repostPost.getCreateTime());
+                    repostVO.setTimeAgo(TimeUtils.getTimeAgo(repostPost.getCreateTime()));
+
+                    vo.setRepostPost(repostVO);
+                } else {
+                    vo.setOriginalPostHidden(true);
                 }
             }
 

@@ -38,6 +38,19 @@ CREATE TABLE IF NOT EXISTS sys_user (
     is_deleted INT DEFAULT 0
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uk_user_email ON sys_user(email);
+
+-- 设备会话仅保留令牌标识和有效期，暂存码及明文令牌不入库。
+CREATE TABLE IF NOT EXISTS sys_user_session (
+    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id     BIGINT NOT NULL,
+    access_id   VARCHAR(36) NOT NULL UNIQUE,
+    refresh_id  VARCHAR(36) NOT NULL UNIQUE,
+    expires_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_session_user ON sys_user_session(user_id, id);
+CREATE INDEX IF NOT EXISTS ix_session_expiry ON sys_user_session(expires_at);
+
 -- ============================================================================
 -- 表二：帖子/文章表 (blog_post)
 -- ============================================================================

@@ -8,7 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
-import java.util.Map;
+import java.util.Comparator;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -34,22 +34,13 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         String path = request.getRequestURI();
         String ip = getClientIp(request);
 
-        // 使用配置的限流阈值
-        Map<String, Integer> allLimits = rateLimitProperties.getAllLimits();
-        int maxRequests = 0;
-        boolean matched = false;
-
-        for (Map.Entry<String, Integer> entry : allLimits.entrySet()) {
-            if (path.startsWith(entry.getKey())) {
-                maxRequests = entry.getValue();
-                matched = true;
-                break;
-            }
-        }
-
-        if (!matched) {
+        var matched = rateLimitProperties.getAllLimits().entrySet().stream()
+                .filter(entry -> entry.getKey().endsWith("/") ? path.startsWith(entry.getKey()) : path.equals(entry.getKey()))
+                .max(Comparator.comparingInt(entry -> entry.getKey().length()));
+        if (matched.isEmpty()) {
             return true;
         }
+        int maxRequests = matched.get().getValue();
 
         String key = ip + ":" + path;
         AtomicInteger count = requestCounts.get(key, k -> new AtomicInteger(0));

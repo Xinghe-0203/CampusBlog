@@ -14,14 +14,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
 
 /**
  * SysUserService 单元测试
@@ -40,7 +36,7 @@ public class SysUserServiceImplTest {
     @Autowired
     private BCryptPasswordEncoder passwordEncoder;
 
-    @MockBean
+    @Autowired
     private JwtUtils jwtUtils;
 
     private static final String TEST_PASSWORD = "Test1234!";
@@ -50,11 +46,6 @@ public class SysUserServiceImplTest {
     void setUp() {
         // 清理测试数据
         sysUserMapper.delete(null);
-        // 重置Mock
-        reset(jwtUtils);
-        // 设置Mock JWT返回值
-        when(jwtUtils.generateToken(anyLong(), anyString(), anyString())).thenReturn("mock.jwt.token");
-        when(jwtUtils.generateRefreshToken(anyLong(), anyString(), anyString())).thenReturn("mock.refresh.token");
     }
 
     // ==================== 用户注册测试 ====================
@@ -244,13 +235,11 @@ public class SysUserServiceImplTest {
 
         assertNotNull(response);
         assertNotNull(response.getToken());
-        assertEquals("mock.jwt.token", response.getToken());
-        assertEquals("mock.refresh.token", response.getRefreshToken());
+        assertEquals(response.getId(), jwtUtils.authenticate(response.getToken()).getUserId());
+        assertNotNull(response.getRefreshToken());
         assertEquals(username, response.getUsername());
 
-        // 验证JWT生成被调用
-        verify(jwtUtils, times(1)).generateToken(anyLong(), eq(username), eq("user"));
-        verify(jwtUtils, times(1)).generateRefreshToken(anyLong(), eq(username), eq("user"));
+        assertEquals(1, jwtUtils.getUserDeviceCount(response.getId()));
     }
 
     @Test

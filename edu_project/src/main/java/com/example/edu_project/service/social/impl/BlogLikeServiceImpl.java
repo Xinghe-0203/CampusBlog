@@ -6,27 +6,19 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.edu_project.common.enums.PostStatus;
 import com.example.edu_project.common.exception.BusinessException;
-import com.example.edu_project.config.cache.CaffeineCacheConfig;
 import com.example.edu_project.entity.*;
 import com.example.edu_project.event.LikeCreatedEvent;
 import com.example.edu_project.mapper.*;
 import com.example.edu_project.service.social.BlogLikeService;
 import com.example.edu_project.service.post.BlogPostService;
 import com.example.edu_project.service.content.TrendingService;
-import com.example.edu_project.utils.FineGrainedLockManager;
 import com.example.edu_project.vo.post.LikeItemVO;
 import com.example.edu_project.vo.post.LikeResultVO;
 import com.example.edu_project.vo.post.LikeStatusVO;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Map;
@@ -35,137 +27,55 @@ import java.util.stream.Collectors;
 /**
  * 点赞服务实现类
  */
-@Slf4j
 @Service
+@RequiredArgsConstructor
 public class BlogLikeServiceImpl extends ServiceImpl<BlogLikeMapper, BlogLike> implements BlogLikeService {
 
-    @Autowired
-    private BlogPostService blogPostService;
-
-    @Autowired
-    private ApplicationEventPublisher eventPublisher;
-
-    @Autowired
-    private TrendingService trendingService;
-
-    @Autowired
-    private BlogPostMapper blogPostMapper;
-
-    @Autowired
-    private SysUserMapper sysUserMapper;
-
-    @Autowired
-    private BlogPostTagMapper blogPostTagMapper;
-
-    @Autowired
-    private BlogTagMapper blogTagMapper;
-
-    @Autowired
-    private BlogLikeMapper blogLikeMapper;
-
-    private final FineGrainedLockManager lockManager = FineGrainedLockManager.getInstance();
+    private final SocialPostMapper socialPostMapper;
+    private final BlogPostService blogPostService;
+    private final ApplicationEventPublisher eventPublisher;
+    private final TrendingService trendingService;
+    private final BlogPostMapper blogPostMapper;
+    private final SysUserMapper sysUserMapper;
+    private final BlogPostTagMapper blogPostTagMapper;
+    private final BlogTagMapper blogTagMapper;
+    private final BlogLikeMapper blogLikeMapper;
 
     @Override
-    @CacheEvict(value = CaffeineCacheConfig.STATUS_CACHE, key = "'like:' + #userId + ':' + #postId")
     @Transactional(rollbackFor = Exception.class)
     public LikeResultVO toggleLike(Long postId, Long userId) {
-        // 检查文章是否存在
-        BlogPost post = blogPostService.getById(postId);
-        if (post == null) {
+        socialPostMapper.lockPost(postId);
+        BlogPost post = blogPostMapper.selectById(postId);
+        if (post == null || !Integer.valueOf(1).equals(post.getStatus())) {
             throw new BusinessException(404, "文章不存在");
         }
 
-        LikeResultVO result = new LikeResultVO();
-
-        // 使用细粒度锁：同一用户对同一文章的点赞操作串行执行
-        String lockKey = userId + "-" + postId;
-        synchronized (lockManager.getLock(lockKey)) {
-            // 检查是否存在非删除的点赞记录（绕过 @TableLogic，兼容 is_deleted IS NULL 的历史数据）
-            BlogLike activeLike = blogLikeMapper.selectActiveByUserAndPost(userId, postId);
-
-            if (activeLike != null) {
-                // 取消点赞：逻辑删除记录（解决软删除+唯一约束冲突）
-                blogLikeMapper.logicalDeleteById(activeLike.getId());
-                blogPostService.decrementLikeCount(postId);
-                trendingService.updatePostTrending(postId);
-                result.setAction("unlike");
+        BlogLike edge = blogLikeMapper.selectRawByUserAndPost(userId, postId);
+        boolean enable = edge == null || Integer.valueOf(1).equals(edge.getIsDeleted());
+        if (enable) {
+            if (edge == null) {
+                edge = new BlogLike();
+                edge.setUserId(userId);
+                edge.setPostId(postId);
+                save(edge);
             } else {
-                // 绕过 @TableLogic 查找任意状态的记录（兼容 is_deleted = 1 和 NULL）
-                BlogLike existingLike = blogLikeMapper.selectRawByUserAndPost(userId, postId);
-
-                if (existingLike != null) {
-                    if (existingLike.getIsDeleted() != null && existingLike.getIsDeleted() == 1) {
-                        // 已软删除 → 恢复点赞（使用自定义SQL绕过@TableLogic）
-                        blogLikeMapper.logicalRestoreById(existingLike.getId());
-                        blogPostService.incrementLikeCount(postId);
-                        trendingService.updatePostTrending(postId);
-                        result.setAction("like");
-                        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                            @Override
-                            public void afterCommit() {
-                                eventPublisher.publishEvent(new LikeCreatedEvent(userId, post.getUserId(), postId, post.getTitle()));
-                            }
-                        });
-                    } else if (existingLike.getIsDeleted() == null) {
-                        // 历史遗留 NULL → 修复为 0，不修改点赞数（已计入，使用自定义SQL绕过@TableLogic）
-                        blogLikeMapper.logicalRestoreById(existingLike.getId());
-                        trendingService.updatePostTrending(postId);
-                        result.setAction("like");
-                    } else {
-                        // 正常活跃状态 → 取消点赞
-                        blogLikeMapper.logicalDeleteById(existingLike.getId());
-                        blogPostService.decrementLikeCount(postId);
-                        trendingService.updatePostTrending(postId);
-                        result.setAction("unlike");
-                    }
-                } else {
-                    // 首次点赞
-                    BlogLike newLike = new BlogLike();
-                    newLike.setUserId(userId);
-                    newLike.setPostId(postId);
-                    newLike.setIsDeleted(0);
-                    boolean shouldPublishEvent = false;
-                    try {
-                        this.save(newLike);
-                        blogPostService.incrementLikeCount(postId);
-                        trendingService.updatePostTrending(postId);
-                        result.setAction("like");
-                        shouldPublishEvent = true;
-                    } catch (DataIntegrityViolationException e) {
-                        log.warn("点赞保存遇到并发冲突，重新确认状态: userId={}, postId={}", userId, postId);
-                        // 并发冲突：重新查询确认记录是否已被其他线程成功保存
-                        BlogLike confirmedLike = blogLikeMapper.selectActiveByUserAndPost(userId, postId);
-                        if (confirmedLike != null) {
-                            // 记录已存在（并发线程成功保存），不重复增加计数
-                            trendingService.updatePostTrending(postId);
-                            result.setAction("like");
-                            shouldPublishEvent = true;
-                        } else {
-                            // 记录不存在（保存确实失败），不增加计数
-                            result.setAction("like_failed");
-                        }
-                    }
-                    if (shouldPublishEvent) {
-                        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                            @Override
-                            public void afterCommit() {
-                                eventPublisher.publishEvent(new LikeCreatedEvent(userId, post.getUserId(), postId, post.getTitle()));
-                            }
-                        });
-                    }
-                }
+                blogLikeMapper.logicalRestoreById(edge.getId(), java.time.LocalDateTime.now());
             }
-
-            BlogPost updatedPost = blogPostService.getById(postId);
-            int realTimeCount = updatedPost != null && updatedPost.getLikeCount() != null ? updatedPost.getLikeCount() : 0;
-            result.setLikeCount(realTimeCount);
+            blogPostService.incrementLikeCount(postId);
+            eventPublisher.publishEvent(new LikeCreatedEvent(userId, post.getUserId(), postId, post.getTitle()));
+        } else {
+            blogLikeMapper.logicalDeleteById(edge.getId());
+            blogPostService.decrementLikeCount(postId);
         }
+        trendingService.updatePostTrending(postId);
 
+        LikeResultVO result = new LikeResultVO();
+        result.setAction(enable ? "like" : "unlike");
+        result.setLikeCount(blogPostMapper.selectById(postId).getLikeCount());
         return result;
     }
 
     @Override
-    @Cacheable(value = CaffeineCacheConfig.STATUS_CACHE, key = "'like:' + #userId + ':' + #postId")
     @Transactional(readOnly = true)
     public LikeStatusVO checkLikeStatus(Long postId, Long userId) {
         LikeStatusVO status = new LikeStatusVO();
@@ -200,7 +110,7 @@ public class BlogLikeServiceImpl extends ServiceImpl<BlogLikeMapper, BlogLike> i
     @Transactional(readOnly = true)
     public IPage<LikeItemVO> getMyLikes(Long userId, Integer page, Integer pageSize) {
         // 使用自定义 SQL 绕过 @TableLogic，兼容 is_deleted = 0 和 NULL 的历史数据
-        int offset = (page - 1) * pageSize;
+        long offset = (page - 1L) * pageSize;
         List<BlogLike> records = pageSize > 0 ? blogLikeMapper.selectPageByUserId(userId, offset, pageSize) : List.of();
         Long total = blogLikeMapper.countByUserId(userId);
 
@@ -208,7 +118,7 @@ public class BlogLikeServiceImpl extends ServiceImpl<BlogLikeMapper, BlogLike> i
         likeResult.setRecords(records);
 
         if (likeResult.getRecords().isEmpty()) {
-            return new Page<>(page, pageSize, 0);
+            return new Page<>(page, pageSize, likeResult.getTotal());
         }
 
         // 获取所有文章ID
@@ -232,7 +142,7 @@ public class BlogLikeServiceImpl extends ServiceImpl<BlogLikeMapper, BlogLike> i
                 .map(BlogPost::getUserId)
                 .distinct()
                 .collect(Collectors.toList());
-        List<SysUser> users = sysUserMapper.selectBatchIds(authorIds);
+        List<SysUser> users = authorIds.isEmpty() ? List.of() : sysUserMapper.selectBatchIds(authorIds);
         Map<Long, SysUser> userMap = users.stream()
                 .collect(Collectors.toMap(SysUser::getId, u -> u, (a, b) -> a));
 

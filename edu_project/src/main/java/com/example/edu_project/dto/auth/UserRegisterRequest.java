@@ -7,11 +7,13 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.ToString;
 
 /**
  * 用户注册请求 DTO
  */
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 @Schema(description = "用户注册请求")
 public class UserRegisterRequest {
 

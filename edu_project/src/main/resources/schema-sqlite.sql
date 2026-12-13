@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS sys_user (
     is_deleted        INTEGER         DEFAULT 0
 );
 
+-- 设备会话仅保留令牌标识和有效期，暂存码及明文令牌不入库。
+CREATE TABLE IF NOT EXISTS sys_user_session (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     BIGINT NOT NULL,
+    access_id   VARCHAR(36) NOT NULL UNIQUE,
+    refresh_id  VARCHAR(36) NOT NULL UNIQUE,
+    expires_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_session_user ON sys_user_session(user_id, id);
+CREATE INDEX IF NOT EXISTS ix_session_expiry ON sys_user_session(expires_at);
+
 -- ============================================================================
 -- 表二：帖子/文章表 (blog_post)
 -- ============================================================================
@@ -486,8 +497,4 @@ CREATE INDEX IF NOT EXISTS idx_post_tag_tag_id ON blog_post_tag (tag_id, post_id
 -- sys_user 性能索引
 CREATE INDEX IF NOT EXISTS idx_user_create_time ON sys_user (create_time);
 
--- ============================================================================
--- 默认管理员账户（密码：Admin123，BCrypt 加密）
--- ============================================================================
-INSERT OR IGNORE INTO sys_user (username, password, nickname, avatar, role, status, email, bio)
-VALUES ('admin', '$2a$12$ShVWnPHU2PI/YQQM4ZqAoOSSJRPl7M5yyJe5SLRLu7PHnd3SQcQWq', '管理员', NULL, 'admin', 1, 'admin@campusblog.com', '系统管理员');
+-- First admin is provisioned by DataInitializer, not by SQL.

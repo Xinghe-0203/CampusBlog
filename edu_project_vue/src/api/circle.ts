@@ -25,7 +25,10 @@ export const circleApi = {
   /**
    * 更新动态
    */
-  updatePost(postId: number | string, data: UpdateCirclePostRequest): Promise<ApiResponse<CirclePost>> {
+  updatePost(
+    postId: number | string,
+    data: UpdateCirclePostRequest
+  ): Promise<ApiResponse<CirclePost>> {
     return api.put(`/circle/post/${postId}`, data)
   },
 
@@ -39,7 +42,7 @@ export const circleApi = {
   /**
    * 搜索动态
    */
-  searchPosts(params: CirclePostListParams): Promise<PaginatedResponse<CirclePost>> {
+  searchPosts(params: CirclePostListParams): Promise<ApiResponse<CirclePost[]>> {
     return api.get('/circle/search', { params })
   },
 

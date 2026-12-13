@@ -72,9 +72,8 @@ public interface SysUserService extends IService<SysUser> {
      * @param userId 用户ID
      * @param nickname 昵称
      * @param bio 个人简介
-     * @param email 邮箱
      */
-    void updateUserProfile(Long userId, String nickname, String bio, String email);
+    void updateUserProfile(Long userId, String nickname, String bio);
 
     /**
      * 修改用户头像

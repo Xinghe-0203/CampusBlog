@@ -36,56 +36,40 @@ public class BlogTagServiceImpl extends ServiceImpl<BlogTagMapper, BlogTag> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public BlogTag createTag(String name) {
-        if (name == null || name.trim().isEmpty()) {
-            throw new BusinessException(400, "标签名称不能为空");
-        }
-        String trimmedName = htmlSanitizer.sanitizePlainText(name.trim());
-        if (trimmedName.length() > 20) {
-            throw new BusinessException(400, "标签名称不能超过20个字符");
-        }
-        // 检查标签是否已存在
-        LambdaQueryWrapper<BlogTag> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogTag::getName, trimmedName);
-        BlogTag existingTag = this.getOne(wrapper);
-        if (existingTag != null) {
-            throw new BusinessException(409, "标签已存在");
-        }
-        BlogTag tag = new BlogTag();
-        tag.setName(trimmedName);
-        try {
-            this.save(tag);
-        } catch (DuplicateKeyException e) {
-            BlogTag existing = this.getOne(wrapper);
-            return existing;
-        }
-        return tag;
+        return resolve(name, false);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long getOrCreateTag(String name) {
-        if (name == null || name.trim().isEmpty()) {
-            return null;
-        }
-        String sanitizedName = htmlSanitizer.sanitizePlainText(name.trim());
-        if (sanitizedName.length() > 20) {
-            sanitizedName = sanitizedName.substring(0, 20);
-        }
-        LambdaQueryWrapper<BlogTag> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogTag::getName, sanitizedName);
-        BlogTag existing = this.getOne(wrapper);
+        if (name == null || name.isBlank()) return null;
+        return resolve(name, true).getId();
+    }
+
+    private BlogTag resolve(String name, boolean reuse) {
+        if (name == null || name.isBlank()) throw new BusinessException(400, "标签名称不能为空");
+        String value = htmlSanitizer.sanitizePlainText(name.trim());
+        if (value.isBlank() || value.length() > 20) throw new BusinessException(400, "标签名称应为1至20个字符");
+        var byName = new LambdaQueryWrapper<BlogTag>().eq(BlogTag::getName, value);
+        BlogTag existing = getOne(byName);
         if (existing != null) {
-            return existing.getId();
+            if (reuse) return existing;
+            throw new BusinessException(409, "标签已存在");
         }
         BlogTag tag = new BlogTag();
-        tag.setName(sanitizedName);
+        tag.setName(value);
         try {
-            this.save(tag);
+            save(tag);
+            return tag;
         } catch (DuplicateKeyException e) {
-            existing = this.getOne(wrapper);
-            return existing.getId();
+            // A concurrently inserted row may now be visible; a deleted tag
+            // must not be silently reactivated or dereferenced as null.
+            if (reuse) {
+                existing = getOne(byName);
+                if (existing != null) return existing;
+            }
+            throw new BusinessException(409, "标签名已被占用，请刷新或使用其他名称");
         }
-        return tag.getId();
     }
 
     @Override

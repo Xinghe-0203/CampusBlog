@@ -47,7 +47,7 @@ public class AuthController {
             throw new BusinessException(BaseErrorCode.VERIFICATION_CODE_ERROR);
         }
         sysUserService.registerWithVerifiedEmail(request);
-        log.info("用户注册成功: username={}, email={}", request.getUsername(), request.getEmail());
+        log.info("邮箱验证注册成功");
         return Result.success("注册成功", null);
     }
 }

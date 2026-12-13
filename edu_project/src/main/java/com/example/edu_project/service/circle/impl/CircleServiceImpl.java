@@ -9,27 +9,25 @@ import com.example.edu_project.common.enums.PostStatus;
 import com.example.edu_project.common.enums.Visibility;
 import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.entity.CirclePost;
+import com.example.edu_project.entity.CircleRepost;
 import com.example.edu_project.entity.SysUser;
 import com.example.edu_project.entity.Topic;
 import com.example.edu_project.mapper.CirclePostMapper;
+import com.example.edu_project.mapper.CircleRepostMapper;
 import com.example.edu_project.mapper.SysUserMapper;
 import com.example.edu_project.mapper.TopicMapper;
 import com.example.edu_project.service.circle.CircleInteractionService;
 import com.example.edu_project.service.circle.CircleQueryService;
 import com.example.edu_project.service.circle.CircleService;
 import com.example.edu_project.service.content.TopicService;
-import com.example.edu_project.service.social.FollowService;
 import com.example.edu_project.service.social.NotificationService;
-import com.example.edu_project.utils.FineGrainedLockManager;
 import com.example.edu_project.utils.HtmlSanitizer;
 import com.example.edu_project.vo.circle.CircleCommentVO;
 import com.example.edu_project.vo.circle.CircleLikeResultVO;
 import com.example.edu_project.vo.circle.CirclePostVO;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -39,33 +37,18 @@ import java.util.stream.Collectors;
  * 查询和交互方法已委托给 CircleQueryService 和 CircleInteractionService
  */
 @Service
+@RequiredArgsConstructor
 public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost> implements CircleService {
 
-    @Autowired
-    private SysUserMapper sysUserMapper;
-
-    @Autowired
-    private FollowService followService;
-
-    @Autowired
-    private HtmlSanitizer htmlSanitizer;
-
-    @Autowired
-    private NotificationService notificationService;
-
-    @Autowired
-    private TopicService topicService;
-
-    @Autowired
-    private TopicMapper topicMapper;
-
-    @Autowired
-    private CircleQueryService circleQueryService;
-
-    @Autowired
-    private CircleInteractionService circleInteractionService;
-
-    private final FineGrainedLockManager lockManager = FineGrainedLockManager.getInstance();
+    private final SysUserMapper sysUserMapper;
+    private final CircleVisibility access;
+    private final CircleRepostMapper repostMapper;
+    private final HtmlSanitizer htmlSanitizer;
+    private final NotificationService notificationService;
+    private final TopicService topicService;
+    private final TopicMapper topicMapper;
+    private final CircleQueryService circleQueryService;
+    private final CircleInteractionService circleInteractionService;
 
     // ==================== 核心 CRUD ====================
 
@@ -75,7 +58,8 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
                            Long userId,
                            Integer visibility, Integer allowComment, Integer allowRepost,
                            List<Long> explicitTopicIds) {
-        if (StrUtil.isBlank(content) && (images == null || images.isEmpty()) && (videos == null || videos.isEmpty()) && repostId == null) {
+        String sanitizedContent = content != null ? htmlSanitizer.sanitizePlainText(content) : null;
+        if (StrUtil.isBlank(sanitizedContent) && (images == null || images.isEmpty()) && (videos == null || videos.isEmpty()) && repostId == null) {
             throw new BusinessException(400, "动态内容不能为空");
         }
         if (content != null && content.length() > 2000) {
@@ -86,20 +70,21 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
         }
 
         Integer contentType = 1;
+        CirclePost originalPost = null;
         if (repostId != null) {
-            CirclePost originalPost = this.getById(repostId);
+            baseMapper.lockPost(repostId);
+            originalPost = this.getById(repostId);
             if (originalPost == null) {
                 throw new BusinessException(404, "原动态不存在");
             }
             if (originalPost.getAllowRepost() != null && originalPost.getAllowRepost() == BooleanStatus.DISABLE.getValue()) {
                 throw new BusinessException(403, "该动态禁止转发");
             }
-            if (!canViewPost(originalPost, userId)) {
+            if (!access.mayRead(originalPost, userId)) {
                 throw new BusinessException(403, "无权转发此动态");
             }
-            if (originalPost.getVisibility() != null && originalPost.getVisibility() == Visibility.PRIVATE.getValue()) {
-                visibility = Visibility.FOLLOWERS.getValue();
-            }
+            visibility = Math.max(Objects.requireNonNullElse(visibility, 0),
+                    Objects.requireNonNullElse(originalPost.getVisibility(), 0));
             contentType = 3;
         } else if (videos != null && !videos.isEmpty()) {
             contentType = 4;
@@ -107,31 +92,20 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
             contentType = 2;
         }
 
-        String sanitizedContent = content != null ? htmlSanitizer.sanitizePlainText(content) : null;
-
         List<SysUser> mentionedUsers = new ArrayList<>();
         if (sanitizedContent != null) {
             mentionedUsers = parseMentions(sanitizedContent, userId);
         }
 
-        List<Long> topicIds = new ArrayList<>();
-        if (sanitizedContent != null) {
-            topicIds = parseAndGetTopicIds(sanitizedContent);
-        }
-        if (explicitTopicIds != null && !explicitTopicIds.isEmpty()) {
-            for (Long tid : explicitTopicIds) {
-                if (!topicIds.contains(tid)) {
-                    Topic topic = topicService.getById(tid);
-                    if (topic != null && topic.getStatus() == PostStatus.PUBLISHED.getValue()) {
-                        topicIds.add(tid);
-                    }
-                }
-            }
-        }
+        Set<Long> linkedTopics = new LinkedHashSet<>();
+        if (sanitizedContent != null) linkedTopics.addAll(parseAndGetTopicIds(sanitizedContent));
+        if (explicitTopicIds != null) linkedTopics.addAll(explicitTopicIds);
+        List<Long> topicIds = publishedTopics(linkedTopics);
 
         CirclePost post = new CirclePost();
         post.setUserId(userId);
-        post.setContent(sanitizedContent);
+        post.setContent(Objects.requireNonNullElse(sanitizedContent, ""));
+        if (originalPost != null) post.setRepostUserId(originalPost.getUserId());
         post.setContentType(contentType);
         post.setLocation(location != null ? htmlSanitizer.sanitizePlainText(location) : null);
         post.setRepostId(repostId);
@@ -163,63 +137,22 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
         }
 
         this.save(post);
-
-        if (!topicIds.isEmpty()) {
-            Long postIdVal = post.getId();
-            List<Long> topicsToUpdate = new ArrayList<>(topicIds);
-            if (TransactionSynchronizationManager.isSynchronizationActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        for (Long tid : topicsToUpdate) {
-                            topicMapper.incrementPostCount(tid);
-                        }
-                    }
-                });
-            } else {
-                for (Long tid : topicIds) {
-                    topicMapper.incrementPostCount(tid);
-                }
-            }
-        }
-
-        if (repostId != null) {
+        // 数量、转发关系及站内通知同动态原子提交；回滚时不产生孤立记录。
+        topicIds.forEach(topicMapper::incrementPostCount);
+        if (originalPost != null) {
+            CircleRepost repost = new CircleRepost();
+            repost.setUserId(userId);
+            repost.setOriginalPostId(repostId);
+            repost.setNewPostId(post.getId());
+            repostMapper.insert(repost);
             baseMapper.incrementRepostCount(repostId);
+            notificationService.sendNotification("REPOST", "有人转发了你的动态", "用户转发了你的动态",
+                    userId, originalPost.getUserId(), "CIRCLE_POST", repostId);
         }
-
-        if (!mentionedUsers.isEmpty()) {
-            Long postAuthorId = userId;
-            Long postIdVal = post.getId();
-            List<SysUser> usersToNotify = new ArrayList<>(mentionedUsers);
-            if (TransactionSynchronizationManager.isSynchronizationActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        for (SysUser mentionedUser : usersToNotify) {
-                            notificationService.sendNotification(
-                                    "MENTION",
-                                    "有人在动态中@了你",
-                                    "用户 @" + mentionedUser.getUsername() + " 在动态中提及了你",
-                                    postAuthorId,
-                                    mentionedUser.getId(),
-                                    "POST",
-                                    postIdVal
-                            );
-                        }
-                    }
-                });
-            } else {
-                for (SysUser mentionedUser : usersToNotify) {
-                    notificationService.sendNotification(
-                            "MENTION",
-                            "有人在动态中@了你",
-                            "用户 @" + mentionedUser.getUsername() + " 在动态中提及了你",
-                            postAuthorId,
-                            mentionedUser.getId(),
-                            "POST",
-                            postIdVal
-                    );
-                }
+        for (SysUser mentionedUser : mentionedUsers) {
+            if (access.mayRead(post, mentionedUser.getId())) {
+                notificationService.sendNotification("MENTION", "有人在动态中@了你", "用户在动态中提及了你",
+                        userId, mentionedUser.getId(), "CIRCLE_POST", post.getId());
             }
         }
 
@@ -232,6 +165,7 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
                            String location, List<Long> topicIds,
                            Integer visibility, Integer allowComment, Integer allowRepost,
                            Long userId) {
+        baseMapper.lockPost(postId);
         CirclePost post = this.getById(postId);
         if (post == null || post.getStatus() != 1) {
             throw new BusinessException(404, "动态不存在");
@@ -240,56 +174,54 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
             throw new BusinessException(403, "无权编辑此动态");
         }
 
+        // 只回写编辑字段，不回写审核状态、点赞数或阅读数。
+        CirclePost patch = new CirclePost();
+        patch.setId(postId);
         if (content != null) {
-            String sanitizedContent = htmlSanitizer.sanitizePlainText(content);
-            if (sanitizedContent.length() > 2000) {
-                throw new BusinessException(400, "动态内容不能超过2000字符");
-            }
-            post.setContent(sanitizedContent);
+            if (content.length() > 2000) throw new BusinessException(400, "动态内容不能超过2000字符");
+            patch.setContent(htmlSanitizer.sanitizePlainText(content));
         }
-
-        if (images != null) {
-            post.setImageUrls(images.isEmpty() ? null : cn.hutool.json.JSONUtil.toJsonStr(images));
+        if (images != null) patch.setImageUrls(cn.hutool.json.JSONUtil.toJsonStr(images));
+        if (videos != null) patch.setVideoUrls(cn.hutool.json.JSONUtil.toJsonStr(videos));
+        boolean hasVideo = videos == null ? hasMedia(post.getVideoUrls()) : !videos.isEmpty();
+        boolean hasImage = images == null ? hasMedia(post.getImageUrls()) : !images.isEmpty();
+        if (post.getRepostId() == null && !hasImage && !hasVideo
+                && StrUtil.isBlank(content == null ? post.getContent() : patch.getContent())) {
+            throw new BusinessException(400, "动态内容不能为空");
         }
-        if (videos != null) {
-            post.setVideoUrls(videos.isEmpty() ? null : cn.hutool.json.JSONUtil.toJsonStr(videos));
-        }
-        if (location != null) {
-            post.setLocation(htmlSanitizer.sanitizePlainText(location));
-        }
-
+        patch.setContentType(post.getRepostId() != null ? 3 : hasVideo ? 4 : hasImage ? 2 : 1);
+        if (location != null) patch.setLocation(htmlSanitizer.sanitizePlainText(location));
         if (topicIds != null) {
-            List<Long> oldTopicIds = post.getTopicIds();
-            post.setTopicIds(topicIds.isEmpty() ? null : topicIds);
-            List<Long> oldValid = oldTopicIds != null ? oldTopicIds : Collections.emptyList();
-            for (Long tid : oldValid) {
-                if (!topicIds.contains(tid)) {
-                    topicMapper.decrementPostCount(tid);
-                }
-            }
-            for (Long tid : topicIds) {
-                if (!oldValid.contains(tid)) {
-                    topicMapper.incrementPostCount(tid);
-                }
-            }
+            List<Long> normalized = publishedTopics(topicIds);
+            Set<Long> previous = new HashSet<>(Objects.requireNonNullElse(post.getTopicIds(), List.of()));
+            patch.setTopicIds(normalized);
+            previous.stream().filter(id -> !normalized.contains(id)).forEach(topicMapper::decrementPostCount);
+            normalized.stream().filter(id -> !previous.contains(id)).forEach(topicMapper::incrementPostCount);
         }
+        patch.setVisibility(visibility);
+        patch.setAllowComment(allowComment);
+        patch.setAllowRepost(allowRepost);
+        this.updateById(patch);
+    }
 
-        if (visibility != null) {
-            post.setVisibility(visibility);
-        }
-        if (allowComment != null) {
-            post.setAllowComment(allowComment);
-        }
-        if (allowRepost != null) {
-            post.setAllowRepost(allowRepost);
-        }
+    private static boolean hasMedia(String encoded) {
+        return StrUtil.isNotBlank(encoded) && !cn.hutool.json.JSONUtil.parseArray(encoded).isEmpty();
+    }
 
-        this.updateById(post);
+    private List<Long> publishedTopics(Collection<Long> ids) {
+        List<Long> requested = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (requested.isEmpty()) return List.of();
+        if (requested.size() > 100) throw new BusinessException(400, "话题数量不能超过100");
+        Set<Long> active = topicService.listByIds(requested).stream()
+                .filter(t -> Objects.equals(t.getStatus(), PostStatus.PUBLISHED.getValue()))
+                .map(Topic::getId).collect(Collectors.toSet());
+        return requested.stream().filter(active::contains).toList();
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deletePost(Long postId, Long userId) {
+        baseMapper.lockPost(postId);
         CirclePost post = this.getById(postId);
         if (post == null) {
             throw new BusinessException(404, "动态不存在");
@@ -299,11 +231,13 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
         }
 
         if (post.getRepostId() != null) {
+            repostMapper.delete(new LambdaQueryWrapper<CircleRepost>()
+                    .eq(CircleRepost::getNewPostId, postId));
             baseMapper.decrementRepostCount(post.getRepostId());
         }
 
-        if (post.getTopicIds() != null && !post.getTopicIds().isEmpty()) {
-            for (Long tid : post.getTopicIds()) {
+        if (Objects.equals(post.getStatus(), 1) && post.getTopicIds() != null && !post.getTopicIds().isEmpty()) {
+            for (Long tid : new LinkedHashSet<>(post.getTopicIds())) {
                 topicMapper.decrementPostCount(tid);
             }
         }
@@ -315,7 +249,7 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
 
     private List<SysUser> parseMentions(String content, Long authorId) {
         List<SysUser> mentionedUsers = new ArrayList<>();
-        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("@([\\w\\u4e00-\\u9fa5]{1,20}?)");
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("@([\\w\\u4e00-\\u9fa5]{1,20})");
         java.util.regex.Matcher matcher = pattern.matcher(content);
         Set<String> mentionedUsernames = new HashSet<>();
 
@@ -340,7 +274,7 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
 
     private List<Long> parseAndGetTopicIds(String content) {
         List<Long> topicIds = new ArrayList<>();
-        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("#([\\w\\u4e00-\\u9fa5]{1,30}?)");
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("#([\\w\\u4e00-\\u9fa5]{1,30})");
         java.util.regex.Matcher matcher = pattern.matcher(content);
         Set<String> topicNames = new HashSet<>();
 
@@ -360,27 +294,6 @@ public class CircleServiceImpl extends ServiceImpl<CirclePostMapper, CirclePost>
 
         return topicIds;
     }
-
-    private boolean canViewPost(CirclePost post, Long currentUserId) {
-        if (currentUserId != null && post.getUserId() != null && post.getUserId().equals(currentUserId)) {
-            return true;
-        }
-
-        if (post.getVisibility() == null || post.getVisibility() == Visibility.PUBLIC.getValue()) {
-            return true;
-        }
-
-        if (post.getVisibility() == Visibility.FOLLOWERS.getValue()) {
-            if (currentUserId == null) {
-                return false;
-            }
-            return followService.isFollowing(post.getUserId(), currentUserId);
-        }
-
-        return false;
-    }
-
-    // ==================== 委托方法 — 查询 ====================
 
     @Override
     @Transactional(readOnly = true)

@@ -1,7 +1,16 @@
 <template>
   <div class="messages-page">
     <button class="back-btn-floating" @click="goBack">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+      >
+        <polyline points="15 18 9 12 15 6" />
+      </svg>
     </button>
 
     <div class="messages-layout">
@@ -10,7 +19,17 @@
         <div class="conv-header">
           <h2>私信</h2>
           <button class="conv-close" @click="showMobileList = false" v-if="activeConversation">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
           </button>
         </div>
 
@@ -33,10 +52,20 @@
               v-for="conv in conversations"
               :key="conv.conversationId || `virtual-${conv.user?.id}`"
               class="conv-item"
-              :class="{ active: activeConversation?.conversationId != null ? activeConversation.conversationId === conv.conversationId : activeConversation?.user?.id === conv.user?.id }"
+              :class="{
+                active:
+                  activeConversation?.conversationId != null
+                    ? activeConversation.conversationId === conv.conversationId
+                    : activeConversation?.user?.id === conv.user?.id
+              }"
               @click="selectConversation(conv)"
             >
-              <img :src="conv.user?.avatar || defaultAvatar" :alt="conv.user?.nickname || conv.user?.username" class="conv-avatar" @error="onAvatarError" />
+              <img
+                :src="conv.user?.avatar || defaultAvatar"
+                :alt="conv.user?.nickname || conv.user?.username"
+                class="conv-avatar"
+                @error="onAvatarError"
+              />
               <div class="conv-body">
                 <div class="conv-row">
                   <span class="conv-name">{{ conv.user?.nickname || conv.user?.username }}</span>
@@ -44,7 +73,9 @@
                 </div>
                 <div class="conv-row">
                   <span class="conv-preview">{{ conv.lastMessage || '暂无消息' }}</span>
-                  <span v-if="conv.unreadCount > 0" class="conv-unread">{{ conv.unreadCount > 99 ? '99+' : conv.unreadCount }}</span>
+                  <span v-if="conv.unreadCount > 0" class="conv-unread">{{
+                    conv.unreadCount > 99 ? '99+' : conv.unreadCount
+                  }}</span>
                 </div>
               </div>
             </div>
@@ -52,7 +83,17 @@
 
           <!-- Empty -->
           <div v-else class="conv-empty">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" class="conv-empty-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <svg
+              width="40"
+              height="40"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1"
+              class="conv-empty-icon"
+            >
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
             <p class="conv-empty-title">暂无私信</p>
             <p class="conv-empty-desc">开始与校园好友对话吧</p>
           </div>
@@ -65,15 +106,24 @@
           <!-- Chat header -->
           <div class="msg-header">
             <div class="msg-header-user">
-              <img :src="activeConversation.user?.avatar || defaultAvatar" :alt="activeConversation.user?.nickname" class="msg-header-avatar" @error="onAvatarError" />
-              <span class="msg-header-name">{{ activeConversation.user?.nickname || activeConversation.user?.username }}</span>
+              <img
+                :src="activeConversation.user?.avatar || defaultAvatar"
+                :alt="activeConversation.user?.nickname"
+                class="msg-header-avatar"
+                @error="onAvatarError"
+              />
+              <span class="msg-header-name">{{
+                activeConversation.user?.nickname || activeConversation.user?.username
+              }}</span>
             </div>
           </div>
 
           <!-- Error -->
           <div v-if="messagesError" class="msg-empty">
             <p class="msg-error-text">{{ messagesError }}</p>
-            <button class="btn btn-xs btn-primary" @click="selectConversation(activeConversation)">重试</button>
+            <button class="btn btn-xs btn-primary" @click="selectConversation(activeConversation)">
+              重试
+            </button>
           </div>
 
           <!-- Loading -->
@@ -90,7 +140,12 @@
               class="msg-row"
               :class="{ mine: String(msg.sender?.id) === String(userStore.userId) }"
             >
-              <img :src="msg.sender?.avatar || defaultAvatar" :alt="msg.sender?.nickname" class="msg-avatar" @error="onAvatarError" />
+              <img
+                :src="msg.sender?.avatar || defaultAvatar"
+                :alt="msg.sender?.nickname"
+                class="msg-avatar"
+                @error="onAvatarError"
+              />
               <div class="msg-bubble">
                 <p class="msg-text">{{ msg.content }}</p>
                 <span class="msg-time">{{ formatMessageTime(msg.createTime) }}</span>
@@ -110,14 +165,35 @@
             />
             <button class="msg-send" @click="sendMessage" :disabled="!newMessage.trim() || sending">
               <span v-if="sending" class="sending-spinner"></span>
-              <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              <svg
+                v-else
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
             </button>
           </div>
         </template>
 
         <!-- No conversation selected -->
         <div v-else class="msg-empty msg-placeholder">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" class="msg-placeholder-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <svg
+            width="48"
+            height="48"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            class="msg-placeholder-icon"
+          >
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
           <p class="msg-placeholder-title">选择一个会话</p>
           <p class="msg-placeholder-desc">从左侧列表选择好友开始聊天</p>
         </div>
@@ -171,7 +247,11 @@ const formatMessageTime = (time: string | null | undefined) => {
   if (date.toDateString() === yesterday.toDateString()) {
     return '昨天 ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
   }
-  return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) + ' ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  return (
+    date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) +
+    ' ' +
+    date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  )
 }
 
 const showMobileList = ref(true)
@@ -220,7 +300,10 @@ const fetchConversations = async (silent = false) => {
             await selectConversation(virtualConv)
           }
         } catch (e: any) {
-          logger.error('Failed to start conversation with user', { error: e.message, userId: targetUserId })
+          logger.error('Failed to start conversation with user', {
+            error: e.message,
+            userId: targetUserId
+          })
           toast.error('无法开始对话，用户不存在')
         }
       }
@@ -244,7 +327,10 @@ const selectConversation = async (conv: any) => {
 
   loadingMessages.value = true
   try {
-    const response = await messageApi.getConversationMessages(partnerId, { pageNum: 1, pageSize: 20 })
+    const response = await messageApi.getConversationMessages(partnerId, {
+      pageNum: 1,
+      pageSize: 20
+    })
     messages.value = response.data?.records || []
 
     if (conv.unreadCount > 0) {
@@ -282,13 +368,17 @@ const sendMessage = async () => {
 
     if (activeConversation.value.conversationId == null) {
       await fetchConversations(true)
-      const realConv = conversations.value.find(c => c.user?.id === receiverId)
+      const realConv = conversations.value.find((c) => c.user?.id === receiverId)
       if (realConv) activeConversation.value = realConv
     }
 
     messages.value.push({
       id: Date.now(),
-      sender: { id: userStore.userId, avatar: userStore.user?.avatar || userStore.avatar, nickname: userStore.nickname || userStore.username },
+      sender: {
+        id: userStore.userId,
+        avatar: userStore.user?.avatar || userStore.avatar,
+        nickname: userStore.nickname || userStore.username
+      },
       content,
       createTime: new Date().toISOString().slice(0, 19),
       isRead: 1
@@ -316,14 +406,20 @@ const startPolling = () => {
     await fetchConversations(true)
     if (activeConversation.value && activeConversation.value.user?.id) {
       const partnerId = activeConversation.value.user.id
-      const updatedConv = conversations.value.find(c => c.user?.id === partnerId)
+      const updatedConv = conversations.value.find((c) => c.user?.id === partnerId)
       if (updatedConv) {
         activeConversation.value = updatedConv
       }
       try {
-        const response = await messageApi.getConversationMessages(partnerId, { pageNum: 1, pageSize: 20 })
+        const response = await messageApi.getConversationMessages(partnerId, {
+          pageNum: 1,
+          pageSize: 20
+        })
         const records = response.data?.records || []
-        const wasAtBottom = messageList.value && (messageList.value.scrollTop + messageList.value.clientHeight >= messageList.value.scrollHeight - 50)
+        const wasAtBottom =
+          messageList.value &&
+          messageList.value.scrollTop + messageList.value.clientHeight >=
+            messageList.value.scrollHeight - 50
         messages.value = records
         if (wasAtBottom) {
           await scrollToBottom()
@@ -730,12 +826,20 @@ onUnmounted(() => {
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* No conversation */

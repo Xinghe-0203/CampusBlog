@@ -1,93 +1,39 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-
-interface FilterOption {
-  label: string
-  value: string
-}
-
-const props = defineProps<{
-  filters: FilterOption[]
-  currentFilter: string
-}>()
-
-defineEmits<{
-  update: [value: string]
-}>()
-
-const indicatorStyle = computed(() => {
-  const idx = props.filters.findIndex((f) => f.value === props.currentFilter)
-  const count = props.filters.length || 1
-  return {
-    width: `calc((100% - 8px) / ${count})`,
-    transform: `translateX(${idx * 100}%)`
-  }
-})
+defineProps<{ filters: { label: string; value: string }[]; currentFilter: string }>()
+defineEmits<{ update: [value: string] }>()
 </script>
-
 <template>
-  <div class="filter-tabs">
+  <div role="group" aria-label="文章排序">
     <button
       v-for="f in filters"
       :key="f.value"
-      class="filter-tab"
-      :class="{ active: currentFilter === f.value }"
+      :aria-pressed="currentFilter === f.value"
       @click="$emit('update', f.value)"
     >
       {{ f.label }}
     </button>
-    <span class="filter-indicator" :style="indicatorStyle"></span>
   </div>
 </template>
-
 <style scoped>
-.filter-tabs {
-  position: relative;
+div {
   display: flex;
-  gap: 0;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
+  gap: 3px;
+  background: var(--campus-inset);
+  border-radius: 30px;
   padding: 4px;
-  box-shadow: var(--glass-shadow);
 }
-
-.filter-tab {
-  position: relative;
-  z-index: 1;
-  flex: 1;
-  padding: 8px 20px;
-  font-size: 0.8125rem;
-  font-weight: 500;
+button {
+  font-size: 14px;
+  padding: 7px clamp(10px, 1.6vw, 19px);
+  min-height: 36px;
   color: var(--text-secondary);
-  background: transparent;
-  border: none;
-  border-radius: calc(var(--radius) - 4px);
-  cursor: pointer;
-  transition: all var(--transition);
-  text-align: center;
+  border-radius: 22px;
+  white-space: nowrap;
 }
-
-.filter-tab:hover:not(.active) {
+button[aria-pressed='true'] {
+  background: var(--surface);
   color: var(--text-primary);
-  background: var(--primary-light);
-}
-
-.filter-tab.active {
-  color: white;
-}
-
-.filter-indicator {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  height: calc(100% - 8px);
-  background: linear-gradient(135deg, var(--primary-start), var(--primary-end));
-  border-radius: calc(var(--radius) - 4px);
-  transition: transform var(--transition-slow) cubic-bezier(0.4, 0, 0.2, 1), width var(--transition-slow) cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 0;
-  box-shadow: 0 2px 8px var(--primary-glow);
+  box-shadow: var(--shadow-xs);
+  font-weight: 650;
 }
 </style>

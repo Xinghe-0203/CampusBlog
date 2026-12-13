@@ -8,43 +8,75 @@
       <CircleSidebar />
 
       <!-- Main Content -->
-      <main class="circle-main">
+      <section class="circle-main" aria-label="校友圈动态">
         <div class="circle-container">
-          <!-- Back Button -->
-          <button class="back-btn" @click="router.back()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-            返回
-          </button>
+          <header class="feed-heading">
+            <h1>校友圈</h1>
+            <button class="back-btn" @click="router.back()">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+              返回
+            </button>
+          </header>
 
           <!-- Feed Tabs -->
-          <div class="feed-tabs">
+          <div v-if="userStore.isLoggedIn" class="feed-tabs" role="group" aria-label="动态筛选">
             <button
               class="feed-tab"
               :class="{ 'is-active': activeTab === 'recommend' }"
-              @click="switchTab('recommend')"
+              :aria-pressed="activeTab === 'recommend'"
+              @click="activeTab = 'recommend'"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <polygon
+                  points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
+                />
+              </svg>
               推荐
             </button>
             <button
-              v-if="userStore.isLoggedIn"
               class="feed-tab"
               :class="{ 'is-active': activeTab === 'following' }"
-              @click="switchTab('following')"
+              :aria-pressed="activeTab === 'following'"
+              @click="activeTab = 'following'"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                <circle cx="8.5" cy="7" r="4" />
+                <line x1="20" y1="8" x2="20" y2="14" />
+                <line x1="23" y1="11" x2="17" y2="11" />
+              </svg>
               关注
             </button>
           </div>
 
           <!-- Quick Composer (Twitter/X style) -->
-          <QuickComposer
-            v-if="userStore.isLoggedIn"
-            @published="fetchPosts(true)"
-          />
+          <QuickComposer v-if="userStore.isLoggedIn" @published="fetchPosts(true)" />
 
           <!-- Feed List -->
-          <div class="feed-list" ref="feedListRef">
+          <div class="feed-list" :aria-busy="loading || loadingMore">
             <!-- Skeleton Loading -->
             <div v-if="loading && posts.length === 0" class="loading-container">
               <div v-for="i in 3" :key="i" class="feed-skeleton">
@@ -67,9 +99,18 @@
             </div>
 
             <!-- Error State -->
-            <div v-else-if="error" class="feed-state">
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+            <div v-else-if="error && !posts.length" class="feed-state">
+              <svg
+                width="48"
+                height="48"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
               <h3>加载失败</h3>
               <p>{{ error }}</p>
@@ -79,12 +120,23 @@
             <!-- Empty State -->
             <div v-else-if="posts.length === 0" class="feed-state">
               <div class="feed-state__icon">
-                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="0.8">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                <svg
+                  width="64"
+                  height="64"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="0.8"
+                >
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
               </div>
-              <h3 class="feed-state__title">{{ activeTab === 'following' ? '还没有关注的内容' : '还没有动态' }}</h3>
-              <p class="feed-state__text">{{ activeTab === 'following' ? '去发现更多有趣的人吧' : '快来说点什么吧' }}</p>
+              <h3 class="feed-state__title">
+                {{ activeTab === 'following' ? '还没有关注的内容' : '还没有动态' }}
+              </h3>
+              <p class="feed-state__text">
+                {{ activeTab === 'following' ? '去发现更多有趣的人吧' : '快来说点什么吧' }}
+              </p>
             </div>
 
             <!-- Posts -->
@@ -93,7 +145,7 @@
                 v-for="(post, index) in posts"
                 :key="post.id"
                 :post="post"
-                :animation-delay="index"
+                :animation-delay="index < 5 ? index : 0"
                 @like="toggleLike"
                 @delete="deletePost"
                 @repost="openRepostModal"
@@ -110,11 +162,14 @@
                   <span class="no-more-text">没有更多了</span>
                   <span class="no-more-line"></span>
                 </div>
+                <button v-else class="btn btn-secondary" @click="loadMore">
+                  {{ error ? '加载失败，点击重试' : '加载更多' }}
+                </button>
               </div>
             </div>
           </div>
         </div>
-      </main>
+      </section>
     </div>
 
     <!-- Floating Create Button -->
@@ -125,7 +180,17 @@
       title="发布动态"
       aria-label="发布动态"
     >
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.5"
+      >
+        <line x1="12" y1="5" x2="12" y2="19" />
+        <line x1="5" y1="12" x2="19" y2="12" />
+      </svg>
     </button>
 
     <!-- Create Post Modal -->
@@ -142,15 +207,30 @@
           <div class="modal-box">
             <div class="modal-box__header">
               <h3>转发动态</h3>
-              <button class="modal-box__close" @click="closeRepostModal">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <button class="modal-box__close" aria-label="关闭转发窗口" @click="closeRepostModal">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
               </button>
             </div>
             <div class="modal-box__body">
               <div v-if="currentRepostPost" class="repost-preview">
                 <div class="repost-preview__header">
-                  <img :src="currentRepostPost.userAvatar || '/default-avatar.png'" class="repost-preview__avatar" />
-                  <span class="repost-preview__name">{{ currentRepostPost.userNickname || currentRepostPost.userUsername }}</span>
+                  <img
+                    :src="currentRepostPost.userAvatar || '/default-avatar.png'"
+                    class="repost-preview__avatar"
+                  />
+                  <span class="repost-preview__name">{{
+                    currentRepostPost.userNickname || currentRepostPost.userUsername
+                  }}</span>
                 </div>
                 <p class="repost-preview__text">{{ currentRepostPost.content }}</p>
               </div>
@@ -161,7 +241,9 @@
                 rows="4"
                 maxlength="2000"
               ></textarea>
-              <div class="char-count" :class="{ 'is-warn': repostContent.length > 1800 }">{{ repostContent.length }}/2000</div>
+              <div class="char-count" :class="{ 'is-warn': repostContent.length > 1800 }">
+                {{ repostContent.length }}/2000
+              </div>
             </div>
             <div class="modal-box__footer">
               <button class="btn btn-ghost" @click="closeRepostModal">取消</button>
@@ -177,18 +259,62 @@
     <!-- Image Preview -->
     <teleport to="body">
       <transition name="modal-fade">
-        <div v-if="showPreview" class="modal-overlay preview-overlay" @click.self="showPreview = false">
-          <button class="preview-nav preview-nav--prev" @click="previewPrev" v-if="previewImages.length > 1">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        <div
+          v-if="showPreview"
+          class="modal-overlay preview-overlay"
+          @click.self="showPreview = false"
+        >
+          <button
+            class="preview-nav preview-nav--prev"
+            aria-label="上一张"
+            @click="previewPrev"
+            v-if="previewImages.length > 1"
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
           </button>
           <img :src="previewImages[previewIndex]" class="preview-image" @click.stop />
-          <button class="preview-nav preview-nav--next" @click="previewNext" v-if="previewImages.length > 1">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          <button
+            class="preview-nav preview-nav--next"
+            aria-label="下一张"
+            @click="previewNext"
+            v-if="previewImages.length > 1"
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
           </button>
-          <button class="preview-close" @click="showPreview = false">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <button class="preview-close" aria-label="关闭预览" @click="showPreview = false">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
           </button>
-          <div class="preview-counter" v-if="previewImages.length > 1">{{ previewIndex + 1 }} / {{ previewImages.length }}</div>
+          <div class="preview-counter" v-if="previewImages.length > 1">
+            {{ previewIndex + 1 }} / {{ previewImages.length }}
+          </div>
         </div>
       </transition>
     </teleport>
@@ -234,67 +360,69 @@ const previewImages = ref<string[]>([])
 const previewIndex = ref(0)
 
 const sentinelRef = ref<HTMLElement | null>(null)
-const feedListRef = ref<HTMLElement | null>(null)
-void feedListRef.value
-
-const switchTab = (tab: string) => {
-  activeTab.value = tab
-}
+const pageSize = 20
+let generation = 0
 
 const fetchPosts = async (reset = false) => {
-  if (loading.value && !reset) return
-  if (reset) {
-    currentPage.value = 1
-    hasMore.value = true
-    error.value = ''
-  }
-  loading.value = true
+  if (!reset && (loading.value || loadingMore.value || !hasMore.value)) return
+  const request = ++generation
+  const page = reset ? 1 : currentPage.value + 1
+  loading.value = reset
+  loadingMore.value = !reset
+  error.value = ''
+  if (reset) posts.value = []
   try {
-    const fn = activeTab.value === 'following' ? circleApi.getFollowingFeed : circleApi.getRecommendFeed
-    const res = await fn({ pageNum: currentPage.value, pageSize: 20 })
-    const list = Array.isArray(res.data) ? res.data : (res.data?.records || [])
-    const mapped = list.map(p => ({ ...p, isLiked: p.isLiked || false, likeAnim: false }))
+    const fn =
+      activeTab.value === 'following' ? circleApi.getFollowingFeed : circleApi.getRecommendFeed
+    const { data } = await fn({ pageNum: page, pageSize })
+    if (request !== generation) return
+    const list = Array.isArray(data) ? data : data?.records || []
+    const mapped = list.map((p) => ({ ...p, isLiked: p.isLiked || false, likeAnim: false }))
     posts.value = reset ? mapped : [...posts.value, ...mapped]
-    hasMore.value = list.length >= 20
-    return true
-  } catch (err: any) {
-    logger.error('fetchPosts error', { error: err.message })
-    error.value = err.response?.data?.message || err.message || '加载失败'
-    if (reset) posts.value = []
-    return false
+    currentPage.value = page
+    hasMore.value =
+      !Array.isArray(data) && typeof data?.pages === 'number'
+        ? page < data.pages
+        : list.length >= pageSize
+  } catch (err: unknown) {
+    if (request !== generation) return
+    logger.error('fetchPosts error', { error: err instanceof Error ? err.message : '加载失败' })
+    error.value = '暂时无法加载动态，请稍后重试'
   } finally {
-    loading.value = false
+    if (request === generation) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
 const retryLoad = () => fetchPosts(true)
+const loadMore = () => fetchPosts()
 
-const loadMore = async () => {
-  if (loadingMore.value || loading.value || !hasMore.value) return
-  loadingMore.value = true
-  currentPage.value++
-  const ok = await fetchPosts()
-  if (!ok) currentPage.value--
-  loadingMore.value = false
-}
+watch(activeTab, retryLoad)
+watch(
+  () => userStore.isLoggedIn,
+  (loggedIn) => {
+    if (!loggedIn && activeTab.value === 'following') activeTab.value = 'recommend'
+    else retryLoad()
+  }
+)
 
-watch(activeTab, () => fetchPosts(true))
-
-let observer: IntersectionObserver | null = null
-const setupObserver = () => {
-  if (!sentinelRef.value) return
-  observer = new IntersectionObserver((entries) => {
-    if (entries[0]?.isIntersecting) loadMore()
-  }, { rootMargin: '200px' })
-  observer.observe(sentinelRef.value)
-}
-
-watch(() => posts.value.length, () => {
-  nextTick(() => {
-    if (observer) observer.disconnect()
-    setupObserver()
-  })
-})
+watch(
+  sentinelRef,
+  (sentinel, _, onCleanup) => {
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !error.value && sentinelRef.value === sentinel) loadMore()
+      },
+      { rootMargin: '200px' }
+    )
+    observer.observe(sentinel)
+    onCleanup(() => observer.disconnect())
+  },
+  { flush: 'post' }
+)
 
 const { confirm, ConfirmDialog } = useConfirm()
 
@@ -303,7 +431,7 @@ const deletePost = async (post: any) => {
   if (!ok) return
   try {
     await circleApi.deletePost(post.id)
-    posts.value = posts.value.filter(p => p.id !== post.id)
+    posts.value = posts.value.filter((p) => p.id !== post.id)
     toast.success('删除成功')
   } catch (err: any) {
     logger.error('deletePost error', { error: err.message })
@@ -312,7 +440,10 @@ const deletePost = async (post: any) => {
 }
 
 const toggleLike = async (post: any) => {
-  if (!userStore.isLoggedIn) { toast.warning('请先登录'); return }
+  if (!userStore.isLoggedIn) {
+    toast.warning('请先登录')
+    return
+  }
   if (post._likeLoading) return
   post._likeLoading = true
   const prevLiked = post.isLiked
@@ -320,7 +451,7 @@ const toggleLike = async (post: any) => {
   post.isLiked = !post.isLiked
   post.likeCount = prevCount + (post.isLiked ? 1 : -1)
   post.likeAnim = true
-  setTimeout(() => post.likeAnim = false, 400)
+  setTimeout(() => (post.likeAnim = false), 400)
   try {
     const res = await circleApi.toggleLike(post.id)
     const data = res.data as any
@@ -341,7 +472,10 @@ const toggleLike = async (post: any) => {
 }
 
 const openRepostModal = (post: any) => {
-  if (!userStore.isLoggedIn) { toast.warning('请先登录'); return }
+  if (!userStore.isLoggedIn) {
+    toast.warning('请先登录')
+    return
+  }
   currentRepostPost.value = post
   repostContent.value = ''
   showRepostModal.value = true
@@ -376,7 +510,8 @@ const openImagePreview = (images: string[], idx: number) => {
 }
 
 const previewPrev = () => {
-  previewIndex.value = (previewIndex.value - 1 + previewImages.value.length) % previewImages.value.length
+  previewIndex.value =
+    (previewIndex.value - 1 + previewImages.value.length) % previewImages.value.length
 }
 
 const previewNext = () => {
@@ -408,7 +543,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (observer) observer.disconnect()
+  generation++
 })
 </script>
 
@@ -448,6 +583,17 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
+.feed-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.feed-heading h1 {
+  font-size: 26px;
+  margin: 0;
+}
+
 /* Back Button */
 .back-btn {
   display: inline-flex;
@@ -462,7 +608,7 @@ onBeforeUnmount(() => {
   font-size: 0.8125rem;
   font-weight: 500;
   transition: all var(--transition);
-  margin-bottom: var(--spacing-md);
+  margin-bottom: 0;
 }
 
 .back-btn:hover {
@@ -520,14 +666,36 @@ onBeforeUnmount(() => {
   width: 40px;
   height: 40px;
   border-radius: var(--radius-full);
-  background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-highlight) 50%, var(--skeleton-base) 75%);
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-base) 25%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 75%
+  );
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
 
-.skeleton-info { flex: 1; }
-.skeleton-name { width: 100px; height: 14px; background: var(--skeleton-base); border-radius: var(--radius-xs); margin-bottom: var(--spacing-sm); animation: shimmer 1.5s infinite; background-size: 200% 100%; }
-.skeleton-time { width: 60px; height: 12px; background: var(--skeleton-base); border-radius: var(--radius-xs); animation: shimmer 1.5s infinite; background-size: 200% 100%; }
+.skeleton-info {
+  flex: 1;
+}
+.skeleton-name {
+  width: 100px;
+  height: 14px;
+  background: var(--skeleton-base);
+  border-radius: var(--radius-xs);
+  margin-bottom: var(--spacing-sm);
+  animation: shimmer 1.5s infinite;
+  background-size: 200% 100%;
+}
+.skeleton-time {
+  width: 60px;
+  height: 12px;
+  background: var(--skeleton-base);
+  border-radius: var(--radius-xs);
+  animation: shimmer 1.5s infinite;
+  background-size: 200% 100%;
+}
 
 .skeleton-content {
   background: var(--surface-solid);
@@ -536,14 +704,38 @@ onBeforeUnmount(() => {
   padding: var(--spacing-lg);
 }
 
-.skeleton-text { height: 14px; background: var(--skeleton-base); border-radius: var(--radius-xs); margin-bottom: var(--spacing-sm); animation: shimmer 1.5s infinite; background-size: 200% 100%; }
-.skeleton-text--short { width: 60%; }
-.skeleton-images { display: flex; gap: var(--spacing-xs); margin-top: var(--spacing-md); }
-.skeleton-img { flex: 1; aspect-ratio: 1; background: var(--skeleton-base); border-radius: var(--radius-sm); animation: shimmer 1.5s infinite; background-size: 200% 100%; }
+.skeleton-text {
+  height: 14px;
+  background: var(--skeleton-base);
+  border-radius: var(--radius-xs);
+  margin-bottom: var(--spacing-sm);
+  animation: shimmer 1.5s infinite;
+  background-size: 200% 100%;
+}
+.skeleton-text--short {
+  width: 60%;
+}
+.skeleton-images {
+  display: flex;
+  gap: var(--spacing-xs);
+  margin-top: var(--spacing-md);
+}
+.skeleton-img {
+  flex: 1;
+  aspect-ratio: 1;
+  background: var(--skeleton-base);
+  border-radius: var(--radius-sm);
+  animation: shimmer 1.5s infinite;
+  background-size: 200% 100%;
+}
 
 @keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 /* States */
@@ -562,8 +754,13 @@ onBeforeUnmount(() => {
 }
 
 @keyframes stateFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
 }
 
 .feed-state h3,
@@ -611,7 +808,9 @@ onBeforeUnmount(() => {
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .no-more {
@@ -852,8 +1051,12 @@ onBeforeUnmount(() => {
   transform: translateY(-50%) scale(1.08);
 }
 
-.preview-nav--prev { left: var(--spacing-lg); }
-.preview-nav--next { right: var(--spacing-lg); }
+.preview-nav--prev {
+  left: var(--spacing-lg);
+}
+.preview-nav--next {
+  right: var(--spacing-lg);
+}
 
 .preview-close {
   position: absolute;
@@ -948,7 +1151,11 @@ onBeforeUnmount(() => {
     padding: var(--spacing-md);
   }
 
-  .preview-nav--prev { left: var(--spacing-sm); }
-  .preview-nav--next { right: var(--spacing-sm); }
+  .preview-nav--prev {
+    left: var(--spacing-sm);
+  }
+  .preview-nav--next {
+    right: var(--spacing-sm);
+  }
 }
 </style>

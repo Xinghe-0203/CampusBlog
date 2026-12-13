@@ -3,12 +3,14 @@ package com.example.edu_project.vo.user;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.ToString;
 import lombok.NoArgsConstructor;
 
 /**
  * 用户登录响应 VO
  */
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "用户登录响应")

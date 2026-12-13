@@ -1,10 +1,10 @@
 package com.example.edu_project.service.auth.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.example.edu_project.common.enums.UserStatus;
 import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.dto.auth.RegisterVerifyRequest;
 import com.example.edu_project.dto.auth.UserLoginRequest;
@@ -60,6 +60,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (password == null || password.length() < 8) {
             throw new BusinessException(400, "密码长度至少为8位");
         }
+        if (password.length() > 50 || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw new BusinessException(400, "密码不能超过 50 个字符或 72 个 UTF-8 字节");
+        }
         int categories = 0;
         if (password.matches(".*[A-Z].*")) categories++;
         if (password.matches(".*[a-z].*")) categories++;
@@ -73,188 +76,89 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public UserRegisterResponse register(UserRegisterRequest request) {
-        // 密码复杂度校验
-        validatePasswordStrength(request.getPassword());
-
-        // 提前检查用户名和邮箱是否已存在（使用模糊错误信息防止用户枚举攻击）
-        LambdaQueryWrapper<SysUser> usernameWrapper = new LambdaQueryWrapper<>();
-        usernameWrapper.eq(SysUser::getUsername, request.getUsername());
-        if (this.count(usernameWrapper) > 0) {
-            throw new BusinessException(400, "注册失败，请稍后重试");
-        }
-
-        // 检查邮箱是否已存在（如果提供了邮箱）
-        if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
-            LambdaQueryWrapper<SysUser> emailWrapper = new LambdaQueryWrapper<>();
-            emailWrapper.eq(SysUser::getEmail, request.getEmail());
-            if (this.count(emailWrapper) > 0) {
-                throw new BusinessException(400, "该邮箱已被注册，请使用其他邮箱");
-            }
-        }
-
-        // 创建用户
-        SysUser user = new SysUser();
-        user.setUsername(request.getUsername());
-        user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setNickname(request.getNickname() != null ? request.getNickname() : request.getUsername());
-        if (request.getEmail() != null) user.setEmail(request.getEmail());
-        user.setRole("user");
-        user.setStatus(1);
-        user.setLoginFailCount(0);
-
-        try {
-            this.save(user);
-        } catch (DuplicateKeyException e) {
-            // 并发注册时捕获数据库唯一约束异常
-            throw new BusinessException(400, "注册失败，请稍后重试");
-        }
-
-        log.info("用户注册成功: username={}, userId={}", user.getUsername(), user.getId());
-        return new UserRegisterResponse(user.getId(), user.getUsername());
+        return registerAccount(request.getUsername(), request.getPassword(), request.getNickname(), request.getEmail());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void registerWithVerifiedEmail(RegisterVerifyRequest request) {
-        validatePasswordStrength(request.getPassword());
+        registerAccount(request.getUsername(), request.getPassword(), request.getNickname(), request.getEmail());
+    }
 
-        LambdaQueryWrapper<SysUser> usernameWrapper = new LambdaQueryWrapper<>();
-        usernameWrapper.eq(SysUser::getUsername, request.getUsername());
-        if (this.count(usernameWrapper) > 0) {
+    private UserRegisterResponse registerAccount(String username, String password, String nickname, String email) {
+        validatePasswordStrength(password);
+        if (email != null && email.length() > 100) throw new BusinessException(400, "邮箱不能超过100个字符");
+        if (this.count(new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, username)) > 0) {
             throw new BusinessException(400, "注册失败，请稍后重试");
         }
-
-        LambdaQueryWrapper<SysUser> emailWrapper = new LambdaQueryWrapper<>();
-        emailWrapper.eq(SysUser::getEmail, request.getEmail());
-        if (this.count(emailWrapper) > 0) {
-            throw new BusinessException(400, "该邮箱已被注册，请使用其他邮箱或直接登录");
+        if (email != null && !email.isBlank()
+                && this.count(new LambdaQueryWrapper<SysUser>().eq(SysUser::getEmail, email)) > 0) {
+            throw new BusinessException(400, "该邮箱已被注册，请使用其他邮箱");
         }
 
         SysUser user = new SysUser();
-        user.setUsername(request.getUsername());
-        user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setNickname(request.getNickname() != null ? request.getNickname() : request.getUsername());
-        if (request.getEmail() != null) user.setEmail(request.getEmail());
+        user.setUsername(username);
+        user.setPassword(passwordEncoder.encode(password));
+        String safeNickname = nickname == null || nickname.isBlank()
+                ? username : htmlSanitizer.sanitizePlainText(nickname.trim());
+        if (safeNickname == null || safeNickname.isBlank() || safeNickname.length() > 50) {
+            throw new BusinessException(400, "昵称无效");
+        }
+        user.setNickname(safeNickname);
+        user.setEmail(email);
         user.setRole("user");
         user.setStatus(1);
         user.setLoginFailCount(0);
-
         try {
             this.save(user);
         } catch (DuplicateKeyException e) {
             throw new BusinessException(400, "注册失败，请稍后重试");
         }
-
-        log.info("邮箱验证注册成功: username={}, userId={}, email={}", user.getUsername(), user.getId(), StringMaskUtils.maskEmail(request.getEmail()));
+        log.info("用户注册成功: userId={}", user.getId());
+        return new UserRegisterResponse(user.getId(), user.getUsername());
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public UserLoginResponse login(UserLoginRequest request) {
-        // 参数校验：支持用户名或邮箱登录
-        String loginAccount = request.getUsername();
-        boolean isEmailLogin = false;
+        // 查询与 BCrypt 校验不占用长事务。错误次数独立提交，避免业务异常将其回滚。
+        boolean byEmail = request.getUsername() == null || request.getUsername().isBlank();
+        String account = byEmail ? request.getEmail() : request.getUsername();
+        if (account == null || account.isBlank()) throw new BusinessException(400, "用户名或邮箱不能为空");
+        account = account.trim();
 
-        if (loginAccount == null || loginAccount.trim().isEmpty()) {
-            loginAccount = request.getEmail();
-            isEmailLogin = true;
+        LambdaQueryWrapper<SysUser> lookup = new LambdaQueryWrapper<>();
+        if (byEmail || account.contains("@")) lookup.eq(SysUser::getEmail, account);
+        else lookup.eq(SysUser::getUsername, account);
+        SysUser user = this.getOne(lookup);
+        if (user == null) throw badCredentials();
+        checkLoginState(user);
+        if (request.getPassword() == null || request.getPassword().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72
+                || !passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+            LocalDateTime now = LocalDateTime.now().withNano(0);
+            SecurityProperties.LoginLock policy = securityProperties.getLogin();
+            baseMapper.incrementLoginFailCount(user.getId(), user.getPassword(), policy.getMaxFailCount(),
+                    now, now.plusMinutes(policy.getLockMinutes()));
+            SysUser current = this.getById(user.getId());
+            if (current != null) checkLoginState(current);
+            throw badCredentials();
         }
 
-        if (loginAccount == null || loginAccount.trim().isEmpty()) {
-            throw new BusinessException(400, "用户名或邮箱不能为空");
-        }
-
-        loginAccount = loginAccount.trim();
-
-        // 查询用户：优先按用户名查询，如果失败且输入是邮箱格式则按邮箱查询
-        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
-        SysUser user = null;
-
-        if (isEmailLogin || loginAccount.contains("@")) {
-            // 邮箱登录
-            wrapper.eq(SysUser::getEmail, loginAccount);
-            user = this.getOne(wrapper);
-            if (user == null) {
-                log.warn("用户登录失败: email={}, 原因=邮箱或密码错误", StringMaskUtils.maskEmail(loginAccount));
-                throw new BusinessException(401, "用户名/邮箱或密码错误");
-            }
-        } else {
-            // 用户名登录
-            wrapper.eq(SysUser::getUsername, loginAccount);
-            user = this.getOne(wrapper);
-            if (user == null) {
-                log.warn("用户登录失败: username={}, 原因=用户名或密码错误", loginAccount);
-                throw new BusinessException(401, "用户名/邮箱或密码错误");
-            }
-        }
-
-        // 检查账户是否被锁定
-        if (user.getLockUntil() != null && user.getLockUntil().isAfter(LocalDateTime.now())) {
-            long minutesLeft = java.time.Duration.between(LocalDateTime.now(), user.getLockUntil()).toMinutes() + 1;
-            throw new BusinessException(403, "登录失败次数过多，请" + minutesLeft + "分钟后再试");
-        }
-
-        // 检查账号状态（先于密码验证）
-        if (user.getStatus() == UserStatus.DISABLED.getValue()) {
-            throw new BusinessException(403, "账号已被禁用");
-        }
-
-        // 验证密码
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            String accountLabel = isEmailLogin ? "邮箱" : "用户名";
-            log.warn("用户登录失败: account={}, 原因={}或密码错误", loginAccount, accountLabel);
-            // 密码错误，使用原子操作增加失败计数
-            int affected = handleLoginFailAtomic(user.getId());
-            if (affected == 0) {
-                // 更新行数为0，说明账号已被锁定（SQL中的WHERE条件不满足）
-                throw new BusinessException(403, "登录失败次数过多，请稍后再试");
-            }
-            // 重新查询获取最新锁定状态
-            SysUser updatedUser = this.getById(user.getId());
-            if (updatedUser.getLockUntil() != null && updatedUser.getLockUntil().isAfter(LocalDateTime.now())) {
-                long minutesLeft = java.time.Duration.between(LocalDateTime.now(), updatedUser.getLockUntil()).toMinutes() + 1;
-                log.warn("用户登录失败: account={}, 原因=账号已被锁定至{}", loginAccount, updatedUser.getLockUntil());
-                throw new BusinessException(403, "登录失败次数过多，请" + minutesLeft + "分钟后再试");
-            }
-            throw new BusinessException(401, "用户名/邮箱或密码错误");
-        }
-
-        // 登录成功，重置失败计数和锁定
-        if (user.getLoginFailCount() == null || user.getLoginFailCount() > 0) {
-            user.setLoginFailCount(0);
-            user.setLockUntil(null);
-            this.updateById(user);
-        }
-
-        // 生成 Token（包含角色）
-        String token = jwtUtils.generateToken(user.getId(), user.getUsername(), user.getRole());
-        // 生成刷新Token（7天有效期）
-        String refreshToken = jwtUtils.generateRefreshToken(user.getId(), user.getUsername(), user.getRole());
-
-        // 注册设备Token
-        jwtUtils.registerDeviceToken(user.getId(), token);
-
-        log.info("用户登录成功: username={}, userId={}, email={}", user.getUsername(), user.getId(),
-                user.getEmail() != null ? StringMaskUtils.maskEmail(user.getEmail()) : "未设置");
-        return new UserLoginResponse(
-                user.getId(),
-                user.getUsername(),
-                user.getNickname(),
-                user.getAvatar(),
-                user.getEmail(),
-                token,
-                refreshToken,
-                user.getRole()
-        );
+        return jwtUtils.openSession(user);
     }
 
-    /**
-     * 原子性处理登录失败（解决并发问题）
-     */
-    private int handleLoginFailAtomic(Long userId) {
-        return baseMapper.incrementLoginFailCount(userId,
-                securityProperties.getLogin().getMaxFailCount(),
-                securityProperties.getLogin().getLockMinutes());
+    private BusinessException badCredentials() {
+        return new BusinessException(401, "用户名/邮箱或密码错误");
+    }
+
+    private void checkLoginState(SysUser user) {
+        LocalDateTime now = LocalDateTime.now();
+        if (user.getLockUntil() != null && user.getLockUntil().isAfter(now)) {
+            long minutesLeft = java.time.Duration.between(now, user.getLockUntil()).toMinutes() + 1;
+            throw new BusinessException(403, "登录失败次数过多，请" + minutesLeft + "分钟后再试");
+        }
+        if (!Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BusinessException(403, "账号已被禁用");
+        }
     }
 
     @Override
@@ -262,7 +166,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     public UserVO getUserById(Long id) {
         SysUser user = this.getById(id);
         if (user == null) return null;
-        return UserConverter.toUserVO(user);
+        return id.equals(SecurityUtils.getCurrentUserIdOrNull()) || SecurityUtils.isCurrentUserAdmin()
+                ? UserConverter.toAccountVO(user) : UserConverter.toUserVO(user);
     }
 
     @Override
@@ -289,7 +194,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         // 验证旧密码
-        if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
+        if (oldPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72
+                || !passwordEncoder.matches(oldPassword, user.getPassword())) {
             log.warn("用户修改密码失败: userId={}, 原因=旧密码错误", userId);
             throw new BusinessException(400, "旧密码不正确");
         }
@@ -298,11 +204,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         validatePasswordStrength(newPassword);
 
         // 更新密码
-        user.setPassword(passwordEncoder.encode(newPassword));
-        this.updateById(user);
-
-        // 密码修改后使当前用户所有 Token 失效
-        jwtUtils.revokeAllUserTokens(userId);
+        replacePassword(user, newPassword);
         log.info("用户修改密码成功: userId={}", userId);
     }
 
@@ -322,19 +224,14 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         // 按创建时间倒序
-        wrapper.orderByDesc(SysUser::getCreateTime);
+        wrapper.orderByDesc(SysUser::getCreateTime).orderByDesc(SysUser::getId);
 
         IPage<SysUser> userPage = this.page(page, wrapper);
 
         // 转换为 UserVO（搜索用户只返回公开信息，隐藏email和role）
         IPage<UserVO> result = new Page<>(userPage.getCurrent(), userPage.getSize(), userPage.getTotal());
         result.setRecords(userPage.getRecords().stream()
-                .map(user -> {
-                    UserVO vo = UserConverter.toUserVO(user);
-                    vo.setEmail(null);
-                    vo.setRole(null);
-                    return vo;
-                })
+                .map(UserConverter::toUserVO)
                 .collect(java.util.stream.Collectors.toList()));
 
         return result;
@@ -362,7 +259,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         // 按创建时间倒序
-        wrapper.orderByDesc(SysUser::getCreateTime);
+        wrapper.orderByDesc(SysUser::getCreateTime).orderByDesc(SysUser::getId);
 
         IPage<SysUser> userPage = this.page(page, wrapper);
 
@@ -392,7 +289,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void updateUserProfile(Long userId, String nickname, String bio, String email) {
+    public void updateUserProfile(Long userId, String nickname, String bio) {
         // 参数校验
         if (userId == null) {
             throw new BusinessException(400, "用户ID不能为空");
@@ -413,22 +310,15 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             throw new BusinessException(404, "用户不存在");
         }
 
-        // 检查邮箱唯一性（如果提供了新邮箱）
-        if (email != null && !email.trim().isEmpty()) {
-            LambdaQueryWrapper<SysUser> emailWrapper = new LambdaQueryWrapper<>();
-            emailWrapper.eq(SysUser::getEmail, email)
-                    .ne(SysUser::getId, userId); // 排除当前用户
-            if (this.count(emailWrapper) > 0) {
-                throw new BusinessException(400, "邮箱已被使用");
-            }
-            user.setEmail(email);
+        String safeNickname = htmlSanitizer.sanitizePlainText(nickname.trim());
+        String safeBio = bio == null ? null : htmlSanitizer.sanitizePlainText(bio);
+        if (safeNickname == null || safeNickname.isBlank() || safeNickname.length() > 50) {
+            throw new BusinessException(400, "昵称无效");
         }
-
-        user.setNickname(htmlSanitizer.sanitizePlainText(nickname.trim()));
-        if (bio != null) {
-            user.setBio(htmlSanitizer.sanitizePlainText(bio));
-        }
-        this.updateById(user);
+        if (safeBio != null && safeBio.length() > 200) throw new BusinessException(400, "个人简介不能超过200字符");
+        updateAccount(fieldsFor(userId)
+                .set(SysUser::getNickname, safeNickname)
+                .set(bio != null, SysUser::getBio, safeBio));
         log.info("用户资料更新成功: userId={}", userId);
     }
 
@@ -441,8 +331,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (avatar == null || avatar.trim().isEmpty()) {
             throw new BusinessException(400, "头像URL不能为空");
         }
-        if (avatar.length() > 2048) {
-            throw new BusinessException(400, "头像URL长度不能超过2048字符");
+        if (avatar.length() > 255) {
+            throw new BusinessException(400, "头像URL长度不能超过255字符");
         }
         if (!avatar.startsWith("/") && !avatar.startsWith("http://") && !avatar.startsWith("https://")) {
             throw new BusinessException(400, "头像URL格式无效");
@@ -453,8 +343,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             throw new BusinessException(404, "用户不存在");
         }
 
-        user.setAvatar(avatar.trim());
-        this.updateById(user);
+        updateAccount(fieldsFor(userId).set(SysUser::getAvatar, avatar.trim()));
         log.info("用户头像更新成功: userId={}", userId);
     }
 
@@ -464,8 +353,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (userId == null) {
             throw new BusinessException(400, "用户ID不能为空");
         }
-        if (coverImage != null && coverImage.length() > 2048) {
-            throw new BusinessException(400, "封面图URL长度不能超过2048字符");
+        if (coverImage != null && coverImage.length() > 500) {
+            throw new BusinessException(400, "封面图URL长度不能超过500字符");
         }
 
         SysUser user = this.getById(userId);
@@ -473,7 +362,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             throw new BusinessException(404, "用户不存在");
         }
 
-        if (coverImage != null) {
+        if (coverImage != null && !coverImage.isBlank()) {
             String trimmed = coverImage.trim();
             if (!trimmed.startsWith("/") && !trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
                 throw new BusinessException(400, "封面图URL格式无效");
@@ -482,7 +371,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         } else {
             user.setCoverImage(null);
         }
-        this.updateById(user);
+        updateAccount(fieldsFor(userId).set(SysUser::getCoverImage, user.getCoverImage()));
         log.info("用户封面图更新成功: userId={}", userId);
     }
 
@@ -509,8 +398,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             throw new BusinessException(400, "不能操作管理员账号");
         }
 
-        user.setStatus(ban ? 0 : 1);
-        this.updateById(user);
+        setAccountStatus(userId, ban ? 0 : 1);
         log.info("用户{}: userId={}", ban ? "已封禁" : "已解封", userId);
     }
 
@@ -529,8 +417,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         int previousStatus = user.getStatus();
-        user.setStatus(status);
-        this.updateById(user);
+        setAccountStatus(userId, status);
 
         log.info("管理员修改用户状态: adminId={}, targetUserId={}, previousStatus={}, newStatus={}",
                 adminId, userId, previousStatus, status);
@@ -545,9 +432,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         String newPassword = generateRandomPassword(12);
-        user.setPassword(passwordEncoder.encode(newPassword));
-        this.updateById(user);
-        jwtUtils.revokeAllUserTokens(userId);
+        if ("admin".equals(user.getRole())) throw new BusinessException(403, "不能重置管理员的密码");
+        replacePassword(user, newPassword);
 
         log.info("管理员重置用户密码: adminId={}, targetUserId={}, targetUsername={}",
                 SecurityUtils.getCurrentUserId(), userId, user.getUsername());
@@ -605,9 +491,34 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         // 更新密码
-        user.setPassword(passwordEncoder.encode(newPassword));
-        this.updateById(user);
-        jwtUtils.revokeAllUserTokens(user.getId());
+        replacePassword(user, newPassword);
         log.info("用户密码重置成功: userId={}, email={}", user.getId(), StringMaskUtils.maskEmail(email));
+    }
+
+    private LambdaUpdateWrapper<SysUser> fieldsFor(long userId) {
+        return new LambdaUpdateWrapper<SysUser>().eq(SysUser::getId, userId)
+                .set(SysUser::getUpdateTime, LocalDateTime.now());
+    }
+
+    private void updateAccount(LambdaUpdateWrapper<SysUser> update) {
+        if (baseMapper.update(null, update) != 1) {
+            throw new BusinessException(409, "账号信息已变更，请重新操作");
+        }
+    }
+
+    private void replacePassword(SysUser user, String password) {
+        updateAccount(fieldsFor(user.getId())
+                .eq(SysUser::getPassword, user.getPassword())
+                .eq(user.getEmail() != null, SysUser::getEmail, user.getEmail())
+                .set(SysUser::getPassword, passwordEncoder.encode(password))
+                .set(SysUser::getLoginFailCount, 0)
+                .set(SysUser::getLockUntil, null));
+        // 与改密同事务删除，回滚不会把有效会话误作已撤销。
+        jwtUtils.revokeAllUserTokens(user.getId());
+    }
+
+    private void setAccountStatus(long userId, int status) {
+        updateAccount(fieldsFor(userId).ne(SysUser::getRole, "admin").set(SysUser::getStatus, status));
+        if (status == 0) jwtUtils.revokeAllUserTokens(userId);
     }
 }

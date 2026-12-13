@@ -5,11 +5,13 @@ import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import lombok.Data;
+import lombok.ToString;
 
 /**
  * 发送验证码请求 DTO
  */
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 @Schema(description = "发送验证码请求")
 public class SendCodeRequest {
 

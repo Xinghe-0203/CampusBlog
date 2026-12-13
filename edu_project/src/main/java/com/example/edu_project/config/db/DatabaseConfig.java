@@ -9,8 +9,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.datasource.init.DataSourceInitializer;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+import java.sql.SQLException;
 
 import javax.sql.DataSource;
 
@@ -46,12 +46,16 @@ public class DatabaseConfig {
     @Value("${DB_URL_SQLITE:jdbc:sqlite:campus_blog.db}")
     private String sqliteUrl;
 
+    @Value("${DB_USE_SSL:true}")
+    private boolean useSsl;
+
     @Bean
     public DataSource dataSource() {
         if ("sqlite".equalsIgnoreCase(dbType)) {
             return createSqliteDataSource();
         }
-        return createMysqlDataSource();
+        if ("mysql".equalsIgnoreCase(dbType)) return createMysqlDataSource();
+        throw new IllegalStateException("DB_TYPE 只支持 sqlite 或 mysql");
     }
 
     private HikariDataSource createSqliteDataSource() {
@@ -77,10 +81,13 @@ public class DatabaseConfig {
 
         HikariDataSource dataSource = new HikariDataSource(config);
 
-        // 初始化 SQLite Schema
-        initSqliteSchema(dataSource);
-
-        return dataSource;
+        try {
+            initSqliteSchema(dataSource);
+            return dataSource;
+        } catch (RuntimeException failure) {
+            dataSource.close();
+            throw failure;
+        }
     }
 
     private HikariDataSource createMysqlDataSource() {
@@ -90,7 +97,7 @@ public class DatabaseConfig {
         log.info("   数据库: {}", dbName);
         log.info("========================================");
 
-        String useSsl = System.getProperty("DB_USE_SSL", "true");
+
         String url = String.format(
                 "jdbc:mysql://%s:%s/%s?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=%s&requireSSL=%s",
                 dbHost, dbPort, dbName, useSsl, useSsl
@@ -112,23 +119,23 @@ public class DatabaseConfig {
         return new HikariDataSource(config);
     }
 
-    private void initSqliteSchema(DataSource dataSource) {
-        try {
-            ClassPathResource schemaResource = new ClassPathResource("schema-sqlite.sql");
-            if (schemaResource.exists()) {
-                DataSourceInitializer initializer = new DataSourceInitializer();
-                initializer.setDataSource(dataSource);
-                ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
-                populator.addScript(schemaResource);
-                populator.setSeparator(";");
-                initializer.setDatabasePopulator(populator);
-                initializer.afterPropertiesSet();
-                log.info("SQLite Schema 初始化完成");
-            } else {
-                log.warn("未找到 SQLite Schema 文件: schema-sqlite.sql，请手动初始化数据库");
+    static void initSqliteSchema(DataSource dataSource) {
+        var schema = new ClassPathResource("schema-sqlite.sql");
+        try (var connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                ScriptUtils.executeSqlScript(connection, schema);
+                connection.commit();
+            } catch (SQLException | RuntimeException error) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollback) {
+                    error.addSuppressed(rollback);
+                }
+                throw error;
             }
-        } catch (Exception e) {
-            log.error("SQLite Schema 初始化失败: {}", e.getMessage(), e);
+        } catch (SQLException | RuntimeException error) {
+            throw new IllegalStateException("SQLite 初始化失败，请检查数据文件和 schema-sqlite.sql", error);
         }
     }
 }

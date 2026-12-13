@@ -6,26 +6,18 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.edu_project.common.enums.PostStatus;
 import com.example.edu_project.common.exception.BusinessException;
-import com.example.edu_project.config.cache.CaffeineCacheConfig;
 import com.example.edu_project.entity.*;
 import com.example.edu_project.event.CollectCreatedEvent;
 import com.example.edu_project.mapper.*;
 import com.example.edu_project.service.social.BlogCollectService;
 import com.example.edu_project.service.post.BlogPostService;
-import com.example.edu_project.utils.FineGrainedLockManager;
 import com.example.edu_project.vo.post.CollectItemVO;
 import com.example.edu_project.vo.post.CollectResultVO;
 import com.example.edu_project.vo.post.CollectStatusVO;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Map;
@@ -34,129 +26,53 @@ import java.util.stream.Collectors;
 /**
  * 收藏服务实现类
  */
-@Slf4j
 @Service
+@RequiredArgsConstructor
 public class BlogCollectServiceImpl extends ServiceImpl<BlogCollectMapper, BlogCollect> implements BlogCollectService {
 
-    @Autowired
-    private BlogPostMapper blogPostMapper;
-
-    @Autowired
-    private SysUserMapper sysUserMapper;
-
-    @Autowired
-    private BlogPostTagMapper blogPostTagMapper;
-
-    @Autowired
-    private BlogTagMapper blogTagMapper;
-
-    @Autowired
-    private BlogPostService blogPostService;
-
-    @Autowired
-    private ApplicationEventPublisher eventPublisher;
-
-    @Autowired
-    private BlogCollectMapper blogCollectMapper;
-
-    private final FineGrainedLockManager lockManager = FineGrainedLockManager.getInstance();
+    private final BlogPostMapper blogPostMapper;
+    private final SysUserMapper sysUserMapper;
+    private final BlogPostTagMapper blogPostTagMapper;
+    private final BlogTagMapper blogTagMapper;
+    private final SocialPostMapper socialPostMapper;
+    private final BlogPostService blogPostService;
+    private final ApplicationEventPublisher eventPublisher;
+    private final BlogCollectMapper blogCollectMapper;
 
     @Override
-    @CacheEvict(value = CaffeineCacheConfig.STATUS_CACHE, key = "'collect:' + #userId + ':' + #postId")
     @Transactional(rollbackFor = Exception.class)
     public CollectResultVO toggleCollect(Long postId, Long userId) {
-        // 检查文章是否存在
+        socialPostMapper.lockPost(postId);
         BlogPost post = blogPostMapper.selectById(postId);
-        if (post == null) {
+        if (post == null || !Integer.valueOf(1).equals(post.getStatus())) {
             throw new BusinessException(404, "文章不存在");
         }
 
-        CollectResultVO result = new CollectResultVO();
-
-        // 使用细粒度锁：同一用户对同一文章的收藏操作串行执行
-        String lockKey = userId + "-" + postId;
-        synchronized (lockManager.getLock(lockKey)) {
-            // 检查是否存在非删除的收藏记录（绕过 @TableLogic，兼容 is_deleted IS NULL 的历史数据）
-            BlogCollect activeCollect = blogCollectMapper.selectActiveByUserAndPost(userId, postId);
-
-            if (activeCollect != null) {
-                // 取消收藏：逻辑删除记录（解决软删除+唯一约束冲突）
-                blogCollectMapper.logicalDeleteById(activeCollect.getId());
-                blogPostService.decrementCollectCount(postId);
-                result.setAction("uncollect");
+        BlogCollect edge = blogCollectMapper.selectRawByUserAndPost(userId, postId);
+        boolean enable = edge == null || Integer.valueOf(1).equals(edge.getIsDeleted());
+        if (enable) {
+            if (edge == null) {
+                edge = new BlogCollect();
+                edge.setUserId(userId);
+                edge.setPostId(postId);
+                save(edge);
             } else {
-                // 绕过 @TableLogic 查找任意状态的记录（兼容 is_deleted = 1 和 NULL）
-                BlogCollect existingCollect = blogCollectMapper.selectRawByUserAndPost(userId, postId);
-
-                if (existingCollect != null) {
-                    if (existingCollect.getIsDeleted() != null && existingCollect.getIsDeleted() == 1) {
-                        // 已软删除 → 恢复收藏（使用自定义SQL绕过@TableLogic）
-                        blogCollectMapper.logicalRestoreById(existingCollect.getId());
-                        blogPostService.incrementCollectCount(postId);
-                        result.setAction("collect");
-                        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                            @Override
-                            public void afterCommit() {
-                                eventPublisher.publishEvent(new CollectCreatedEvent(userId, post.getUserId(), postId, post.getTitle()));
-                            }
-                        });
-                    } else if (existingCollect.getIsDeleted() == null) {
-                        // 历史遗留 NULL → 修复为 0，不修改收藏数（已计入，使用自定义SQL绕过@TableLogic）
-                        blogCollectMapper.logicalRestoreById(existingCollect.getId());
-                        result.setAction("collect");
-                    } else {
-                        // 正常活跃状态 → 取消收藏
-                        blogCollectMapper.logicalDeleteById(existingCollect.getId());
-                        blogPostService.decrementCollectCount(postId);
-                        result.setAction("uncollect");
-                    }
-                } else {
-                    // 首次收藏
-                    BlogCollect newCollect = new BlogCollect();
-                    newCollect.setUserId(userId);
-                    newCollect.setPostId(postId);
-                    newCollect.setIsDeleted(0);
-                    boolean shouldPublishEvent = false;
-                    try {
-                        this.save(newCollect);
-                        blogPostService.incrementCollectCount(postId);
-                        result.setAction("collect");
-                        shouldPublishEvent = true;
-                    } catch (DataIntegrityViolationException e) {
-                        log.warn("收藏保存遇到并发冲突，重新确认状态: userId={}, postId={}", userId, postId);
-                        // 并发冲突：重新查询确认记录是否已被其他线程成功保存
-                        BlogCollect confirmedCollect = blogCollectMapper.selectActiveByUserAndPost(userId, postId);
-                        if (confirmedCollect != null) {
-                            // 记录已存在（并发线程成功保存），不重复增加计数
-                            result.setAction("collect");
-                            shouldPublishEvent = true;
-                        } else {
-                            // 记录不存在（保存确实失败），不增加计数
-                            result.setAction("collect_failed");
-                        }
-                    }
-                    if (shouldPublishEvent) {
-                        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                            @Override
-                            public void afterCommit() {
-                                eventPublisher.publishEvent(new CollectCreatedEvent(userId, post.getUserId(), postId, post.getTitle()));
-                            }
-                        });
-                    }
-                }
+                blogCollectMapper.logicalRestoreById(edge.getId(), java.time.LocalDateTime.now());
             }
-
-            // 获取实时收藏数，避免基于缓存值+1/-1计算的TOCTOU风险
-            BlogPost updatedPost = blogPostMapper.selectById(postId);
-            int realTimeCount = updatedPost != null && updatedPost.getCollectCount() != null ? updatedPost.getCollectCount() : 0;
-            result.setCollectCount(realTimeCount);
+            blogPostService.incrementCollectCount(postId);
+            eventPublisher.publishEvent(new CollectCreatedEvent(userId, post.getUserId(), postId, post.getTitle()));
+        } else {
+            blogCollectMapper.logicalDeleteById(edge.getId());
+            blogPostService.decrementCollectCount(postId);
         }
 
+        CollectResultVO result = new CollectResultVO();
+        result.setAction(enable ? "collect" : "uncollect");
+        result.setCollectCount(blogPostMapper.selectById(postId).getCollectCount());
         return result;
     }
 
     @Override
-    @Cacheable(value = CaffeineCacheConfig.STATUS_CACHE, key = "'collect:' + #userId + ':' + #postId")
     @Transactional(readOnly = true)
     public CollectStatusVO checkCollectStatus(Long postId, Long userId) {
         CollectStatusVO status = new CollectStatusVO();
@@ -179,7 +95,7 @@ public class BlogCollectServiceImpl extends ServiceImpl<BlogCollectMapper, BlogC
     @Transactional(readOnly = true)
     public IPage<CollectItemVO> getMyCollections(Long userId, Integer page, Integer pageSize) {
         // 使用自定义 SQL 绕过 @TableLogic，兼容 is_deleted = 0 和 NULL 的历史数据
-        int offset = (page - 1) * pageSize;
+        long offset = (page - 1L) * pageSize;
         List<BlogCollect> records = pageSize > 0 ? blogCollectMapper.selectPageByUserId(userId, offset, pageSize) : List.of();
         Long total = blogCollectMapper.countByUserId(userId);
 
@@ -188,7 +104,7 @@ public class BlogCollectServiceImpl extends ServiceImpl<BlogCollectMapper, BlogC
 
         // 如果没有收藏记录
         if (collectResult.getRecords().isEmpty()) {
-            return new Page<>(page, pageSize, 0);
+            return new Page<>(page, pageSize, collectResult.getTotal());
         }
 
         // 获取所有相关文章ID

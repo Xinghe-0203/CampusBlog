@@ -11,6 +11,7 @@ import com.example.edu_project.entity.BlogPost;
 import com.example.edu_project.entity.SysUser;
 import com.example.edu_project.event.CommentCreatedEvent;
 import com.example.edu_project.mapper.BlogCommentMapper;
+import com.example.edu_project.mapper.SocialPostMapper;
 import com.example.edu_project.mapper.BlogPostMapper;
 import com.example.edu_project.mapper.SysUserMapper;
 import com.example.edu_project.service.social.BlogCommentService;
@@ -22,12 +23,10 @@ import com.example.edu_project.vo.post.CommentVO;
 import com.example.edu_project.vo.post.CommentWithPostVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -37,32 +36,21 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogComment> implements BlogCommentService {
 
-    @Autowired
-    private BlogPostService blogPostService;
-
-    @Autowired
-    private SysUserMapper sysUserMapper;
-
-    @Autowired
-    private HtmlSanitizer htmlSanitizer;
-
-    @Autowired
-    private ApplicationEventPublisher eventPublisher;
-
-    @Autowired
-    private TrendingService trendingService;
-
-    @Autowired
-    private BlogPostMapper blogPostMapper;
-
-    private static final int MAX_RECURSION_DEPTH = 100; // 最大递归深度，防止栈溢出
+    private final SocialPostMapper socialPostMapper;
+    private final BlogPostService blogPostService;
+    private final SysUserMapper sysUserMapper;
+    private final HtmlSanitizer htmlSanitizer;
+    private final ApplicationEventPublisher eventPublisher;
+    private final TrendingService trendingService;
+    private final BlogPostMapper blogPostMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createComment(CommentCreateRequest request, Long userId) {
-        // 检查文章是否存在
+        socialPostMapper.lockPost(request.getPostId());
         BlogPost post = blogPostService.getById(request.getPostId());
         if (post == null) {
             throw new BusinessException(404, "文章不存在");
@@ -71,13 +59,13 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
             throw new BusinessException(404, "文章不存在");
         }
 
-        // 如果是回复，检查父评论是否存在
+        Long recipient = post.getUserId();
         if (request.getParentId() != null) {
             BlogComment parentComment = this.getById(request.getParentId());
             if (parentComment == null) {
                 throw new BusinessException(404, "父评论不存在");
             }
-            // 检查父评论是否属于同一篇文章
+            recipient = parentComment.getUserId();
             if (!Objects.equals(request.getPostId(), parentComment.getPostId())) {
                 throw new BusinessException(400, "父评论不属于该文章");
             }
@@ -92,7 +80,10 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
             throw new BusinessException(400, "评论内容不能超过2000字符");
         }
         // XSS 防护：评论使用严格策略，只保留纯文本，移除所有 HTML 标签
-        String sanitizedContent = content != null ? htmlSanitizer.sanitizePlainText(content) : null;
+        String sanitizedContent = htmlSanitizer.sanitizePlainText(content);
+        if (sanitizedContent == null || sanitizedContent.isBlank()) {
+            throw new BusinessException(400, "评论内容不能为空");
+        }
 
         BlogComment comment = new BlogComment();
         comment.setPostId(request.getPostId());
@@ -107,19 +98,8 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
         trendingService.updatePostTrending(request.getPostId());
 
         // 发布评论创建事件，事务提交后异步发送通知
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                eventPublisher.publishEvent(new CommentCreatedEvent(
-                        comment.getId(),
-                        userId,
-                        post.getUserId(),
-                        request.getPostId(),
-                        sanitizedContent,
-                        request.getParentId() != null
-                ));
-            }
-        });
+        eventPublisher.publishEvent(new CommentCreatedEvent(comment.getId(), userId, recipient,
+                request.getPostId(), sanitizedContent, request.getParentId() != null));
 
         log.info("评论创建成功: commentId={}, postId={}, userId={}", comment.getId(), request.getPostId(), userId);
         return comment.getId();
@@ -138,16 +118,25 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
             throw new BusinessException(403, "文章未发布或已下架");
         }
 
-        // 分页查询该文章的评论
-        Page<BlogComment> pageParam = new Page<>(pageNum, pageSize);
-        LambdaQueryWrapper<BlogComment> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogComment::getPostId, postId)
-               .orderByDesc(BlogComment::getCreateTime);
-        IPage<BlogComment> commentPage = this.page(pageParam, wrapper);
-
-        List<BlogComment> comments = commentPage.getRecords();
-        if (comments.isEmpty()) {
-            return new Page<>(pageNum, pageSize, 0);
+        // 按根评论分页，整批取出该页的每层回复，避免跨页时孤立回复消失。
+        IPage<BlogComment> commentPage = page(new Page<>(pageNum, pageSize),
+                new LambdaQueryWrapper<BlogComment>()
+                        .eq(BlogComment::getPostId, postId)
+                        .isNull(BlogComment::getParentId)
+                        .orderByDesc(BlogComment::getCreateTime, BlogComment::getId));
+        List<BlogComment> comments = new ArrayList<>(commentPage.getRecords());
+        if (comments.isEmpty()) return new Page<>(pageNum, pageSize, commentPage.getTotal());
+        List<Long> parents = comments.stream().map(BlogComment::getId).toList();
+        while (!parents.isEmpty()) {
+            List<BlogComment> level = new ArrayList<>();
+            for (int i = 0; i < parents.size(); i += 400) {
+                level.addAll(list(new LambdaQueryWrapper<BlogComment>()
+                        .eq(BlogComment::getPostId, postId)
+                        .in(BlogComment::getParentId, parents.subList(i, Math.min(i + 400, parents.size())))
+                        .orderByAsc(BlogComment::getCreateTime, BlogComment::getId)));
+            }
+            comments.addAll(level);
+            parents = level.stream().map(BlogComment::getId).toList();
         }
 
         // 获取所有评论者用户ID
@@ -155,7 +144,10 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
                 .map(BlogComment::getUserId)
                 .distinct()
                 .collect(Collectors.toList());
-        List<SysUser> users = sysUserMapper.selectBatchIds(userIds);
+        List<SysUser> users = new ArrayList<>();
+        for (int i = 0; i < userIds.size(); i += 400) {
+            users.addAll(sysUserMapper.selectBatchIds(userIds.subList(i, Math.min(i + 400, userIds.size()))));
+        }
         Map<Long, SysUser> userMap = users.stream()
                 .collect(Collectors.toMap(SysUser::getId, u -> u, (a, b) -> a));
 
@@ -217,6 +209,10 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
         if (comment == null) {
             throw new BusinessException(404, "评论不存在");
         }
+        BlogPost post = blogPostMapper.selectById(comment.getPostId());
+        if (post == null || !Integer.valueOf(1).equals(post.getStatus())) {
+            throw new BusinessException(404, "评论不存在");
+        }
         CommentVO vo = new CommentVO();
         BeanUtils.copyProperties(comment, vo);
         SysUser user = sysUserMapper.selectById(comment.getUserId());
@@ -231,78 +227,46 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteComment(Long commentId, Long userId) {
-        BlogComment comment = this.getById(commentId);
-        if (comment == null) {
-            throw new BusinessException(404, "评论不存在");
-        }
+        removeThread(commentId, userId, false);
+    }
 
-        // 检查权限：作者本人或管理员可删除
-        if (!Objects.equals(userId, comment.getUserId()) && !SecurityUtils.isCurrentUserAdmin()) {
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void adminDeleteComment(Long commentId, Long adminId) {
+        removeThread(commentId, adminId, true);
+    }
+
+    private void removeThread(Long commentId, Long actorId, boolean admin) {
+        socialPostMapper.lockForComment(commentId);
+        BlogComment comment = getById(commentId);
+        if (comment == null) throw new BusinessException(404, "评论不存在");
+        if (!admin && !Objects.equals(actorId, comment.getUserId()) && !SecurityUtils.isCurrentUserAdmin()) {
             throw new BusinessException(403, "无权删除此评论");
         }
-
-        // 查找所有要删除的评论ID（包括当前评论及其所有子评论）
-        List<Long> commentIdsToDelete = new ArrayList<>();
-        commentIdsToDelete.add(commentId);
-        collectChildCommentIdsBatch(commentId, commentIdsToDelete);
-
-        // 批量删除所有相关评论（逻辑删除）
-        this.removeByIds(commentIdsToDelete);
-
-        log.info("[AUDIT] 评论删除: commentId={}, userId={}, deletedCount={}", commentId, userId, commentIdsToDelete.size());
-
-        // 更新文章评论数（减去实际删除的数量）
-        blogPostService.decrementCommentCount(comment.getPostId(), commentIdsToDelete.size());
-        // 更新热门趋势数据
-        trendingService.updatePostTrending(comment.getPostId());
-    }
-
-    /**
-     * 批量收集所有子评论ID（解决N+1问题）
-     * 先一次性查询所有评论，然后在内存中构建树结构
-     */
-    private void collectChildCommentIdsBatch(Long rootCommentId, List<Long> result) {
-        // 一次性查询该文章的所有评论
-        LambdaQueryWrapper<BlogComment> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BlogComment::getPostId, getPostIdForComment(rootCommentId));
-        List<BlogComment> allComments = this.list(wrapper);
-
-        // 构建 parentId -> 子评论列表 的映射
-        Map<Long, List<BlogComment>> childrenMap = allComments.stream()
-                .filter(c -> c.getParentId() != null)
-                .collect(Collectors.groupingBy(BlogComment::getParentId));
-
-        // 使用栈实现非递归遍历
-        Deque<Long> stack = new ArrayDeque<>();
-        stack.push(rootCommentId);
-
-        int depth = 0;
-        while (!stack.isEmpty() && depth <= MAX_RECURSION_DEPTH) {
-            int levelSize = stack.size();
-            for (int i = 0; i < levelSize; i++) {
-                Long parentId = stack.pop();
-                List<BlogComment> children = childrenMap.get(parentId);
-                if (children != null) {
-                    for (BlogComment child : children) {
-                        result.add(child.getId());
-                        stack.push(child.getId());
-                    }
-                }
-            }
-            depth++;
+        List<BlogComment> replies = list(new LambdaQueryWrapper<BlogComment>()
+                .select(BlogComment::getId, BlogComment::getParentId)
+                .eq(BlogComment::getPostId, comment.getPostId())
+                .isNotNull(BlogComment::getParentId));
+        Map<Long, List<Long>> children = replies.stream().collect(Collectors.groupingBy(
+                BlogComment::getParentId, Collectors.mapping(BlogComment::getId, Collectors.toList())));
+        Set<Long> visited = new LinkedHashSet<>();
+        Deque<Long> queue = new ArrayDeque<>();
+        queue.add(commentId);
+        while (!queue.isEmpty()) {
+            Long id = queue.removeFirst();
+            if (visited.add(id)) queue.addAll(children.getOrDefault(id, List.of()));
         }
-
-        if (depth > MAX_RECURSION_DEPTH) {
-            throw new BusinessException(400, "评论层级过深，请简化回复结构");
+        List<Long> ids = new ArrayList<>(visited);
+        int removed = 0;
+        for (int i = 0; i < ids.size(); i += 400) {
+            removed += baseMapper.deleteByIds(ids.subList(i, Math.min(i + 400, ids.size())));
         }
-    }
-
-    private Long getPostIdForComment(Long commentId) {
-        BlogComment comment = this.getById(commentId);
-        if (comment == null) {
-            throw new BusinessException(404, "评论不存在");
+        if (removed > 0) {
+            blogPostService.decrementCommentCount(comment.getPostId(), removed);
+            trendingService.updatePostTrending(comment.getPostId());
         }
-        return comment.getPostId();
+        log.info("[AUDIT] 评论删除: commentId={}, actorId={}, admin={}, deletedCount={}",
+                commentId, actorId, admin, removed);
     }
 
     @Override
@@ -311,7 +275,7 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
         Page<BlogComment> commentPage = new Page<>(page, pageSize);
 
         LambdaQueryWrapper<BlogComment> wrapper = new LambdaQueryWrapper<>();
-        wrapper.orderByDesc(BlogComment::getCreateTime);
+        wrapper.orderByDesc(BlogComment::getCreateTime, BlogComment::getId);
 
         IPage<BlogComment> commentResult = this.page(commentPage, wrapper);
 
@@ -320,7 +284,7 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
 
     private IPage<CommentWithPostVO> buildCommentWithPostVOPage(IPage<BlogComment> commentResult, Integer page, Integer pageSize) {
         if (commentResult.getRecords().isEmpty()) {
-            return new Page<>(page, pageSize, 0);
+            return new Page<>(page, pageSize, commentResult.getTotal());
         }
 
         List<Long> postIds = commentResult.getRecords().stream()
@@ -366,34 +330,10 @@ public class BlogCommentServiceImpl extends ServiceImpl<BlogCommentMapper, BlogC
 
         LambdaQueryWrapper<BlogComment> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogComment::getUserId, userId)
-                .orderByDesc(BlogComment::getCreateTime);
+                .orderByDesc(BlogComment::getCreateTime, BlogComment::getId);
 
         IPage<BlogComment> commentResult = this.page(commentPage, wrapper);
 
         return buildCommentWithPostVOPage(commentResult, page, pageSize);
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void adminDeleteComment(Long commentId, Long adminId) {
-        BlogComment comment = this.getById(commentId);
-        if (comment == null) {
-            throw new BusinessException(404, "评论不存在");
-        }
-
-        // 查找所有要删除的评论ID（包括当前评论及其所有子评论）
-        List<Long> commentIdsToDelete = new ArrayList<>();
-        commentIdsToDelete.add(commentId);
-        collectChildCommentIdsBatch(commentId, commentIdsToDelete);
-
-        // 批量删除所有相关评论（逻辑删除）
-        this.removeByIds(commentIdsToDelete);
-
-        log.info("[AUDIT] 管理员删除评论: commentId={}, adminId={}, deletedCount={}", commentId, adminId, commentIdsToDelete.size());
-
-        // 更新文章评论数（减去实际删除的数量）
-        blogPostService.decrementCommentCount(comment.getPostId(), commentIdsToDelete.size());
-        // 更新热门趋势数据
-        trendingService.updatePostTrending(comment.getPostId());
     }
 }

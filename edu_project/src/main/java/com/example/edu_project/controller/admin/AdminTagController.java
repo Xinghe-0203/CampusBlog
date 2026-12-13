@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.common.result.Result;
-import com.example.edu_project.entity.BlogPostTag;
 import com.example.edu_project.entity.BlogTag;
 import com.example.edu_project.mapper.BlogPostTagMapper;
 import com.example.edu_project.service.post.BlogTagService;
@@ -23,6 +22,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Map;
 
 @Slf4j
@@ -54,13 +54,16 @@ public class AdminTagController {
 
         IPage<BlogTag> page = blogTagService.page(new Page<>(pageNum, pageSize), wrapper);
 
+        Map<Long, Long> counts = new HashMap<>();
+        if (!page.getRecords().isEmpty()) {
+            var ids = page.getRecords().stream().map(BlogTag::getId).toList();
+            blogPostTagMapper.countPublishedPosts(ids).forEach(row -> counts.put(row.tagId(), row.total()));
+        }
         IPage<Map<String, Object>> result = page.convert(tag -> {
             Map<String, Object> map = new LinkedHashMap<>();
             map.put("id", tag.getId());
             map.put("name", tag.getName());
-            long postCount = blogPostTagMapper.selectCount(
-                    new LambdaQueryWrapper<BlogPostTag>().eq(BlogPostTag::getTagId, tag.getId()));
-            map.put("postCount", postCount);
+            map.put("postCount", counts.getOrDefault(tag.getId(), 0L));
             return map;
         });
 
@@ -71,11 +74,7 @@ public class AdminTagController {
     @PostMapping
     @PreAuthorize("hasRole('admin')")
     public Result<Map<String, Object>> createTag(@Validated @RequestBody CreateTagRequest request) {
-        String sanitizedName = htmlSanitizer.sanitizePlainText(request.getName().trim());
-        if (sanitizedName.length() > 20) {
-            throw new BusinessException(400, "标签名称不能超过20个字符");
-        }
-        BlogTag tag = blogTagService.createTag(sanitizedName);
+        BlogTag tag = blogTagService.createTag(request.getName());
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", tag.getId());
         map.put("name", tag.getName());

@@ -1,0 +1,96 @@
+name: CampusBlog checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: campus-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [h2, sqlite]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: python3 -B scripts/test_backend_runner.py
+      - run: python3 -B scripts/test_backend.py ${{ matrix.engine }}
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: campus_test_ci
+          MYSQL_USER: campus_ci
+          MYSQL_PASSWORD: ci-only-9418
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Install a fresh schema in this job's disposable database
+        env:
+          MYSQL_PWD: ci-only-9418
+        run: mysql --protocol=TCP -h127.0.0.1 -ucampus_ci campus_test_ci < edu_project/schema.sql
+      - name: Test the MySQL dialect
+        env:
+          CAMPUS_TEST_MYSQL_NAME: campus_test_ci
+          CAMPUS_TEST_MYSQL_PORT: '3306'
+          CAMPUS_TEST_MYSQL_USERNAME: campus_ci
+          CAMPUS_TEST_MYSQL_PASSWORD: ci-only-9418
+        run: python3 -B scripts/test_backend.py mysql
+  web-and-jar:
+    runs-on: ubuntu-latest
+    env:
+      npm_config_replace_registry_host: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+          cache-dependency-path: edu_project_vue/package-lock.json
+      - name: Check Vue sources and build once
+        working-directory: edu_project_vue
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint:check
+          npm run format:check
+          npm run type-check
+          npm run test:run
+          npm run build
+      - run: mvn -B -ntp -f edu_project/pom.xml package -DskipTests -Dskip.frontend=true
+      - run: python3 -B scripts/smoke_jar.py edu_project/target/campus-blog.jar
+      - name: Validate Compose and build the all-in-one image from source
+        run: |
+          cp edu_project/.env.example edu_project/.env
+          docker compose -f edu_project/docker-compose.yml config --quiet
+          DB_PASSWORD=ci-only-9418 docker compose -f edu_project/docker-compose.yml -f edu_project/docker-compose.mysql.yml config --quiet
+          docker build -t campus-ci -f edu_project/Dockerfile .
+      - name: Start and probe a disposable installation
+        run: |
+          docker run -d --name campus-ci -p 127.0.0.1:8825:8825 -e ADMIN_DEFAULT_PASSWORD=CiOnlyDemo928! campus-ci
+          trap 'docker rm -f campus-ci >/dev/null' EXIT
+          curl --retry 25 --retry-delay 2 --retry-connrefused --fail --silent --show-error http://127.0.0.1:8825/actuator/health
+          curl --fail --silent --show-error http://127.0.0.1:8825/ | grep -q '/assets/'

@@ -7,9 +7,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicLong;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import java.time.Duration;
 
 /**
  * 帖子交互服务实现 — 负责点赞、收藏、浏览计数
@@ -21,53 +21,20 @@ public class PostInteractionServiceImpl implements PostInteractionService {
     @Autowired
     private BlogPostMapper blogPostMapper;
 
-    private static final int MAX_VIEW_COUNT_CACHE_SIZE = 10000;
-    private final ConcurrentMap<String, AtomicLong> viewCountCache = new ConcurrentHashMap<>();
-    private static final long VIEW_COUNT_INTERVAL_MS = 60000;
-    private static final long CACHE_EXPIRE_MS = 3600000;
+    private record ViewKey(Long postId, String viewer) {}
 
-    private String getUserIdentifier(Long userId, String ip, String userAgent) {
-        if (userId != null) {
-            return "user-" + userId;
-        }
-        if (ip == null || ip.isEmpty()) {
-            ip = "unknown";
-        }
-        if (userAgent == null || userAgent.isEmpty()) {
-            userAgent = "unknown";
-        }
-        return "guest-" + ip + "-" + userAgent.hashCode();
-    }
-
-    private void cleanupViewCountCache() {
-        long now = System.currentTimeMillis();
-        viewCountCache.entrySet().removeIf(entry ->
-            entry.getValue().get() < now - CACHE_EXPIRE_MS
-        );
-    }
+    private final Cache<ViewKey, Boolean> recentViews = Caffeine.newBuilder()
+            .maximumSize(10_000)
+            .expireAfterWrite(Duration.ofMinutes(1))
+            .build();
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void incrementViewCount(Long postId, String userKey) {
-        if (viewCountCache.size() >= MAX_VIEW_COUNT_CACHE_SIZE) {
-            cleanupViewCountCache();
-        }
-        String cacheKey = userKey + "-" + postId;
-        long now = System.currentTimeMillis();
-        AtomicLong lastViewTime = viewCountCache.computeIfAbsent(cacheKey, k -> new AtomicLong(0));
-
-        while (true) {
-            long lastTime = lastViewTime.get();
-            if (now - lastTime < VIEW_COUNT_INTERVAL_MS) {
-                return;
-            }
-            if (lastViewTime.compareAndSet(lastTime, now)) {
-                break;
-            }
-        }
-
-        cleanupViewCountCache();
-        blogPostMapper.incrementViewCount(postId);
+        // A miss is computed once even for concurrent opens. Failed/hidden
+        // writes return no value, so a later valid visit can still be counted.
+        recentViews.get(new ViewKey(postId, userKey),
+                key -> blogPostMapper.incrementViewCount(key.postId()) == 1 ? Boolean.TRUE : null);
     }
 
     @Override

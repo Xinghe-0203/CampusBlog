@@ -3,6 +3,7 @@ package com.example.edu_project.common.exception;
 import com.example.edu_project.common.result.Result;
 import com.example.edu_project.config.web.RateLimitProperties;
 import com.example.edu_project.utils.JwtUtils;
+import com.example.edu_project.utils.UserContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -56,12 +57,7 @@ public class GlobalExceptionHandlerTest {
     @BeforeEach
     void setUpMock() {
         when(jwtUtils.extractTokenFromRequest(any())).thenReturn("mock-jwt-token");
-        when(jwtUtils.isRefreshToken(anyString())).thenReturn(false);
-        when(jwtUtils.isTokenExpired(anyString())).thenReturn(false);
-        when(jwtUtils.isTokenRevoked(anyString())).thenReturn(false);
-        when(jwtUtils.getUsernameFromToken(anyString())).thenReturn("testuser");
-        when(jwtUtils.getUserIdFromToken(anyString())).thenReturn(1L);
-        when(jwtUtils.getRoleFromToken(anyString())).thenReturn("user");
+        when(jwtUtils.authenticate(anyString())).thenReturn(new UserContext(1L, "user"));
     }
 
     @TestConfiguration

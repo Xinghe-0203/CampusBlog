@@ -2,8 +2,7 @@
  * 用户认证与资料接口
  */
 
-import api, { getToken } from './index'
-import { STORAGE_KEY_PREFIX } from '@/constants'
+import api from './index'
 import type {
   ApiResponse,
   PaginatedResponse,
@@ -35,8 +34,7 @@ export const userApi = {
   /**
    * 刷新Token
    */
-  refreshToken(): Promise<ApiResponse<LoginResponse>> {
-    const refreshToken = getToken(STORAGE_KEY_PREFIX + 'refreshToken')
+  refreshToken(refreshToken: string): Promise<ApiResponse<LoginResponse>> {
     return api.post('/user/refresh', null, {
       headers: { Authorization: 'Bearer ' + refreshToken }
     })
@@ -45,8 +43,8 @@ export const userApi = {
   /**
    * 登出
    */
-  logout(): Promise<ApiResponse> {
-    return api.post('/user/logout')
+  logout(accessToken: string): Promise<ApiResponse> {
+    return api.post('/user/logout', null, { headers: { Authorization: 'Bearer ' + accessToken } })
   },
 
   /**

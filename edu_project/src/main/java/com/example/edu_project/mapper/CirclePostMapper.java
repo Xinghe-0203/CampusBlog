@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.example.edu_project.entity.CirclePost;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -16,6 +17,16 @@ import java.util.Map;
  */
 @Mapper
 public interface CirclePostMapper extends BaseMapper<CirclePost> {
+
+    /** 写操作先按动态加锁，避免并发互动、编辑与删除基于旧快照回写。SQLite 同时获得写入许可。 */
+    @Update("UPDATE blog_circle_post SET id = id WHERE id = #{postId} AND is_deleted = 0")
+    void lockPost(@Param("postId") Long postId);
+
+    @Update("""
+            UPDATE blog_circle_post SET id = id
+            WHERE id = (SELECT post_id FROM blog_circle_comment WHERE id = #{id} AND is_deleted = 0)
+            """)
+    void lockForComment(@Param("id") Long commentId);
 
     Long countDistinctAuthorsSince(@Param("since") LocalDateTime since);
 

@@ -1,75 +1,73 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.example.edu_project.mapper.BlogTrendingMapper">
+    <!-- A score is a daily snapshot. Rank each article once and filter before LIMIT and COUNT. -->
+    <sql id="publishedSnapshots">
+        FROM blog_trending bt
+        JOIN (
+            SELECT post_id, MAX(date) AS latest_day
+            FROM blog_trending
+            WHERE is_deleted = 0 AND date &gt;= #{start} AND date &lt; #{end}
+            GROUP BY post_id
+        ) recent ON bt.post_id = recent.post_id AND bt.date = recent.latest_day
+        JOIN blog_post p ON bt.post_id = p.id
+        WHERE bt.is_deleted = 0 AND p.is_deleted = 0 AND p.status = 1
+    </sql>
 
-    <!-- 根据文章ID和日期查询趋势记录 -->
-    <select id="selectByPostIdAndDate" resultType="com.example.edu_project.entity.BlogTrending">
-        SELECT * FROM blog_trending
-        WHERE post_id = #{postId}
-          AND date &gt;= #{dateStart}
-          AND date &lt; #{dateEnd}
+    <select id="selectHotPosts" resultType="com.example.edu_project.vo.content.HotPostVO">
+        SELECT p.id, p.title, p.summary, p.category, p.cover_url AS cover_image, p.create_time,
+               bt.view_count, bt.like_count, bt.comment_count, bt.score
+        <include refid="publishedSnapshots"/>
+        ORDER BY bt.score DESC, p.id DESC
     </select>
 
-    <!-- 批量根据文章ID和日期查询趋势记录（优化N+1问题） -->
-    <select id="selectByPostIdsAndDate" resultType="com.example.edu_project.entity.BlogTrending">
-        SELECT * FROM blog_trending
-        WHERE post_id IN
-        <foreach collection="postIds" item="postId" open="(" separator="," close=")">
-            #{postId}
+    <select id="selectRanks" resultType="com.example.edu_project.mapper.BlogTrendingMapper$RankedItem">
+        SELECT kind, id, score, view_count, like_count, comment_count FROM (
+            SELECT 0 AS kind, p.id, bt.score, bt.view_count, bt.like_count, bt.comment_count
+            <include refid="publishedSnapshots"/>
+            UNION ALL
+            SELECT 1 AS kind, c.id,
+                   COALESCE(c.view_count, 0) + 5.0 * COALESCE(c.like_count, 0)
+                   + 10.0 * COALESCE(c.comment_count, 0) + 8.0 * COALESCE(c.repost_count, 0) AS score,
+                   c.view_count, c.like_count, c.comment_count
+            FROM blog_circle_post c
+            WHERE c.is_deleted = 0 AND c.status = 1 AND c.visibility = 0
+              AND c.create_time &gt;= #{start} AND c.create_time &lt; #{end}
+        ) ranked
+        ORDER BY score DESC, kind, id DESC
+    </select>
+
+    <select id="selectHotTags" resultType="com.example.edu_project.vo.content.HotTagVO">
+        SELECT t.id, t.name, COUNT(p.id) AS post_count
+        FROM blog_tag t
+        JOIN blog_post_tag pt ON pt.tag_id = t.id AND pt.is_deleted = 0
+        JOIN blog_post p ON p.id = pt.post_id AND p.status = 1 AND p.is_deleted = 0
+        WHERE t.is_deleted = 0
+        GROUP BY t.id, t.name
+        ORDER BY post_count DESC, t.id DESC LIMIT 20
+    </select>
+
+    <sql id="snapshotValues">
+        <foreach collection="snapshots" item="s" separator=",">
+            (#{s.postId}, #{s.score}, #{s.viewCount}, #{s.likeCount}, #{s.commentCount},
+             #{s.statDate}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
         </foreach>
-          AND date &gt;= #{dateStart}
-          AND date &lt; #{dateEnd}
-    </select>
-
-    <!-- 获取热门文章列表（按热度评分降序，每个文章只返回最近日期的记录，避免重复） -->
-    <select id="selectHotPosts" resultType="com.example.edu_project.entity.BlogTrending">
-        SELECT bt.* FROM blog_trending bt
-        INNER JOIN (
-            SELECT post_id, MAX(date) as max_date
-            FROM blog_trending
-            WHERE date &gt;= #{dateStart} AND date &lt; #{dateEnd}
-            GROUP BY post_id
-        ) latest ON bt.post_id = latest.post_id AND bt.date = latest.max_date
-        WHERE bt.date &gt;= #{dateStart} AND bt.date &lt; #{dateEnd}
-        ORDER BY bt.score DESC
-    </select>
-
-    <!-- MySQL: 插入或更新趋势记录（ON DUPLICATE KEY UPDATE） -->
-    <insert id="upsert" parameterType="com.example.edu_project.entity.BlogTrending" databaseId="mysql">
-        INSERT INTO blog_trending (post_id, score, view_count, like_count, comment_count, date, create_time, update_time)
-        VALUES (#{trending.postId}, #{trending.score}, #{trending.viewCount}, #{trending.likeCount},
-                #{trending.commentCount}, #{trending.statDate}, NOW(), NOW())
-        ON DUPLICATE KEY UPDATE
-            score = #{trending.score},
-            view_count = #{trending.viewCount},
-            like_count = #{trending.likeCount},
-            comment_count = #{trending.commentCount},
-            update_time = NOW()
+    </sql>
+    <insert id="upsertBatch" databaseId="mysql">
+        INSERT INTO blog_trending (post_id, score, view_count, like_count, comment_count, date, create_time, update_time, is_deleted)
+        VALUES <include refid="snapshotValues"/>
+        ON DUPLICATE KEY UPDATE score = VALUES(score), view_count = VALUES(view_count), like_count = VALUES(like_count),
+            comment_count = VALUES(comment_count), update_time = CURRENT_TIMESTAMP, is_deleted = 0
     </insert>
-
-    <!-- SQLite: 插入或更新趋势记录（INSERT OR REPLACE） -->
-    <insert id="upsert" parameterType="com.example.edu_project.entity.BlogTrending" databaseId="sqlite">
-        INSERT OR REPLACE INTO blog_trending (post_id, score, view_count, like_count, comment_count, date, create_time, update_time)
-        VALUES (#{trending.postId}, #{trending.score}, #{trending.viewCount}, #{trending.likeCount},
-                #{trending.commentCount}, #{trending.statDate}, datetime('now','localtime'), datetime('now','localtime'))
+    <insert id="upsertBatch" databaseId="sqlite">
+        INSERT INTO blog_trending (post_id, score, view_count, like_count, comment_count, date, create_time, update_time, is_deleted)
+        VALUES <include refid="snapshotValues"/>
+        ON CONFLICT(post_id, date) DO UPDATE SET score = excluded.score, view_count = excluded.view_count,
+            like_count = excluded.like_count, comment_count = excluded.comment_count,
+            update_time = CURRENT_TIMESTAMP, is_deleted = 0
     </insert>
-
-    <!-- 默认（H2兼容）: 插入或更新趋势记录 -->
-    <insert id="upsert" parameterType="com.example.edu_project.entity.BlogTrending">
-        MERGE INTO blog_trending (post_id, score, view_count, like_count, comment_count, date, create_time, update_time)
-        KEY(post_id, date)
-        VALUES (#{trending.postId}, #{trending.score}, #{trending.viewCount}, #{trending.likeCount},
-                #{trending.commentCount}, #{trending.statDate}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    <insert id="upsertBatch">
+        MERGE INTO blog_trending (post_id, score, view_count, like_count, comment_count, date, create_time, update_time, is_deleted)
+        KEY (post_id, date) VALUES <include refid="snapshotValues"/>
     </insert>
-
-    <!-- 获取所有文章的最新趋势数据（优化：使用 JOIN 替代相关子查询） -->
-    <select id="selectAllLatest" resultType="com.example.edu_project.entity.BlogTrending">
-        SELECT bt.* FROM blog_trending bt
-        INNER JOIN (
-            SELECT post_id, MAX(date) as max_date
-            FROM blog_trending
-            GROUP BY post_id
-        ) latest ON bt.post_id = latest.post_id AND bt.date = latest.max_date
-    </select>
-
 </mapper>

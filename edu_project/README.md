@@ -1,22 +1,8 @@
-# Backend
+# CampusBlog 后端
 
-Spring Boot 3 REST API. Requires JDK 21 and Maven; there is no Maven wrapper.
+Java 21、Spring Boot 3 和 MyBatis Plus。启动命令、配置和备份见[部署指南](DEPLOY.md)；三库回归和单 JAR 构建见[开发与验证](../docs/development.md)。
 
-## Local run
-
-Copy `.env.example` to `.env` and set `JWT_SECRET` to at least 32 characters. The template selects SQLite; its schema is initialized from `src/main/resources/schema-sqlite.sql`.
-
-```sh
-mvn spring-boot:run
-mvn test
-```
-
-The API is served under `http://localhost:8825/api`. Knife4j is at `/api/doc.html` except when the `prod` profile is active.
-
-## MySQL
-
-Set `DB_TYPE=mysql` and configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, and an at-least-8-character `DB_PASSWORD`. Initialize a standalone MySQL database with `schema.sql`. `docker compose up -d --build` configures MySQL and initializes the schema on an empty volume.
-
-`.env` is parsed as Java Properties: leave values unquoted. SQLite schema changes do not migrate existing database files.
-
-For deployment and reverse-proxy guidance, see [DEPLOY.md](DEPLOY.md). For test-specific datasource requirements, see the root [AGENTS.md](../AGENTS.md).
+- REST 在 `/api` 下，Vue 页面和静态资源由同一端口提供。健康检查在 `/actuator/health`。
+- `controller/` 按账号、文章、校友圈、社交与管理分工，`service/` 封装查询、写入和交互；修改业务先核对对应 mapper、关联表与事务边界。
+- MySQL 初始化用 [`schema.sql`](schema.sql)，SQLite 用 [`schema-sqlite.sql`](src/main/resources/schema-sqlite.sql)，H2 测试用 [`schema.sql`](src/test/resources/schema.sql)。数据库特有语句应放到对应 mapper 分支，并保留 H2 测试分支。
+- 新增公开接口时同时核对 MVC 前缀、安全规则、限流与调用方。不要通过开放整个 API 模块解决前端访问问题。
