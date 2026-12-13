@@ -1,135 +1,101 @@
 package com.example.edu_project.config;
 
-import jakarta.annotation.PostConstruct;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.MapPropertySource;
 
-/**
- * 环境变量校验器
- * 启动时检查必需的环境变量是否已配置
- * 仅在 env.validation.enabled=true 时激活（默认开启）
- */
-@ConditionalOnProperty(name = "env.validation.enabled", havingValue = "true", matchIfMissing = true)
-@Component
-public class EnvValidationConfig {
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 
-    private static final Logger log = LoggerFactory.getLogger(EnvValidationConfig.class);
+/** Called after Spring has resolved the active profile but before opening a database. */
+public final class EnvValidationConfig {
+    private EnvValidationConfig() {}
 
-    @Value("${DB_HOST:#{null}}")
-    private String dbHost;
-
-    @Value("${DB_PORT:#{null}}")
-    private String dbPort;
-
-    @Value("${DB_NAME:#{null}}")
-    private String dbName;
-
-    @Value("${DB_USERNAME:#{null}}")
-    private String dbUsername;
-
-    @Value("${DB_PASSWORD:#{null}}")
-    private String dbPassword;
-
-    @Value("${JWT_SECRET:#{null}}")
-    private String jwtSecret;
-
-    @Value("${JWT_EXPIRATION:#{null}}")
-    private String jwtExpiration;
-
-    @Value("${JWT_REFRESH_EXPIRATION:#{null}}")
-    private String jwtRefreshExpiration;
-
-    @PostConstruct
-    public void validateEnvironment() {
-        log.info("========================================");
-        log.info("   检查环境变量配置...");
-
-        boolean hasError = false;
-
-        // 检查数据库配置
-        if (isBlank(dbHost)) {
-            log.error("   ✗ DB_HOST 未配置");
-            hasError = true;
+    public static void initialize(ConfigurableEnvironment env, Path directory) {
+        List<String> errors = new ArrayList<>();
+        String type = env.getProperty("DB_TYPE", "sqlite");
+        if ("mysql".equalsIgnoreCase(type)) {
+            for (String field : List.of("DB_HOST", "DB_USERNAME", "DB_NAME")) {
+                if (env.getProperty(field, "").isBlank()) errors.add(field);
+            }
+            if (env.getProperty("DB_PASSWORD", "").strip().length() < 8) errors.add("DB_PASSWORD (至少 8 位)");
+            number(env, "DB_PORT", "3306", 65535, errors);
+        } else if ("sqlite".equalsIgnoreCase(type)) {
+            String url = env.getProperty("DB_URL_SQLITE", "jdbc:sqlite:campus_blog.db");
+            if (!url.startsWith("jdbc:sqlite:") || url.substring("jdbc:sqlite:".length()).isBlank()) {
+                errors.add("DB_URL_SQLITE");
+            }
         } else {
-            log.info("   ✓ DB_HOST: {}", maskValue(dbHost));
+            errors.add("DB_TYPE (仅 sqlite 或 mysql)");
         }
-
-        if (isBlank(dbPort)) {
-            log.error("   ✗ DB_PORT 未配置");
-            hasError = true;
-        } else {
-            log.info("   ✓ DB_PORT: {}", dbPort);
+        number(env, "SERVER_PORT", "8825", 65535, errors);
+        number(env, "JWT_EXPIRATION", "86400000", Long.MAX_VALUE, errors);
+        number(env, "JWT_REFRESH_EXPIRATION", "604800000", Long.MAX_VALUE, errors);
+        String secret = env.getProperty("JWT_SECRET", "");
+        if (!secret.isBlank() && secret.strip().length() < 32) errors.add("JWT_SECRET (至少 32 位)");
+        if (!errors.isEmpty()) throw new IllegalStateException("请检查配置：" + String.join(", ", errors));
+        if (secret.isBlank()) {
+            String key = readOrCreateKey(directory);
+            env.getPropertySources().addFirst(new MapPropertySource("campus.local.jwt",
+                    Map.of("JWT_SECRET", key, "jwt.secret", key)));
         }
-
-        if (isBlank(dbName)) {
-            log.error("   ✗ DB_NAME 未配置");
-            hasError = true;
-        } else {
-            log.info("   ✓ DB_NAME: {}", dbName);
-        }
-
-        if (isBlank(dbUsername)) {
-            log.error("   ✗ DB_USERNAME 未配置");
-            hasError = true;
-        } else {
-            log.info("   ✓ DB_USERNAME: {}", maskValue(dbUsername));
-        }
-
-        if (isBlank(dbPassword)) {
-            log.error("   ✗ DB_PASSWORD 未配置");
-            hasError = true;
-        } else if (dbPassword.length() < 8) {
-            log.error("   ✗ DB_PASSWORD 强度不足（至少8位）");
-            hasError = true;
-        } else {
-            log.info("   ✓ DB_PASSWORD: ********");
-        }
-
-        // 检查 JWT 配置
-        if (isBlank(jwtSecret)) {
-            log.error("   ✗ JWT_SECRET 未配置");
-            hasError = true;
-        } else {
-            log.info("   ✓ JWT_SECRET: ********");
-        }
-
-        if (isBlank(jwtExpiration)) {
-            log.error("   ✗ JWT_EXPIRATION 未配置");
-            hasError = true;
-        } else {
-            log.info("   ✓ JWT_EXPIRATION: {} ms", jwtExpiration);
-        }
-
-        if (isBlank(jwtRefreshExpiration)) {
-            log.error("   ✗ JWT_REFRESH_EXPIRATION 未配置");
-            hasError = true;
-        } else {
-            log.info("   ✓ JWT_REFRESH_EXPIRATION: {} ms", jwtRefreshExpiration);
-        }
-
-        log.info("========================================");
-
-        if (hasError) {
-            log.error("环境变量配置不完整！请检查 .env 文件是否正确配置。");
-            log.error("提示：复制 .env.example 为 .env 并填入实际值");
-            throw new IllegalStateException("环境变量配置不完整，启动失败");
-        }
-
-        log.info("环境变量检查通过！");
-        log.info("========================================");
     }
 
-    private boolean isBlank(String value) {
-        return value == null || value.trim().isEmpty();
+    private static void number(ConfigurableEnvironment env, String key, String fallback, long max, List<String> errors) {
+        try {
+            long value = Long.parseLong(env.getProperty(key, fallback));
+            if (value <= 0 || value > max) errors.add(key);
+        } catch (NumberFormatException invalid) {
+            errors.add(key);
+        }
     }
 
-    private String maskValue(String value) {
-        if (value == null || value.length() <= 4) {
-            return "****";
+    private static synchronized String readOrCreateKey(Path directory) {
+        Path file = directory.resolve("jwt.key");
+        try {
+            if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                Files.createDirectories(directory, PosixFilePermissions.asFileAttribute(
+                        PosixFilePermissions.fromString("rwx------")));
+            } else {
+                Files.createDirectories(directory);
+            }
+            if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("密钥目录不是普通目录");
+            }
+            // Do not publish a half-written key or replace another process's key at first startup.
+            try (FileChannel channel = FileChannel.open(directory.resolve(".key.lock"),
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                 var ignored = channel.lock()) {
+                if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+                    byte[] random = new byte[32];
+                    new SecureRandom().nextBytes(random);
+                    Path tmp = Files.createTempFile(directory, ".jwt-", ".tmp");
+                    try {
+                        Files.writeString(tmp, HexFormat.of().formatHex(random), StandardCharsets.US_ASCII);
+                        Files.move(tmp, file);
+                    } finally {
+                        Files.deleteIfExists(tmp);
+                    }
+                }
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 128) {
+                    throw new IOException("密钥路径或大小不正确");
+                }
+                String key = Files.readString(file, StandardCharsets.US_ASCII).strip();
+                if (!key.matches("[0-9a-f]{64}")) throw new IOException("密钥损坏，请从备份恢复");
+                return key;
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("无法读取或持久化 " + file + "，请检查运行目录权限和备份", e);
         }
-        return value.substring(0, 2) + "****" + value.substring(value.length() - 2);
     }
 }

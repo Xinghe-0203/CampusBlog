@@ -10,17 +10,17 @@ import org.springframework.context.ApplicationEvent;
 public class CommentCreatedEvent extends ApplicationEvent {
     private final Long commentId;
     private final Long commenterUserId;  // 评论者用户ID
-    private final Long postAuthorUserId; // 文章作者用户ID
+    private final Long recipientUserId; // 根评论通知文章作者，回复通知直接父评论作者
     private final Long postId;
     private final String content;
     private final boolean isReply;  // 是否是回复
 
-    public CommentCreatedEvent(Long commentId, Long commenterUserId, Long postAuthorUserId,
+    public CommentCreatedEvent(Long commentId, Long commenterUserId, Long recipientUserId,
                                Long postId, String content, boolean isReply) {
         super(commentId);
         this.commentId = commentId;
         this.commenterUserId = commenterUserId;
-        this.postAuthorUserId = postAuthorUserId;
+        this.recipientUserId = recipientUserId;
         this.postId = postId;
         this.content = content;
         this.isReply = isReply;

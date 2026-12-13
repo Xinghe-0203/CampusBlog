@@ -1,27 +1,48 @@
-<script setup>
+<script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from 'vue'
 
-const props = defineProps({
-  images: { type: Array, default: () => [] },
-  initialIndex: { type: Number, default: 0 },
-  show: { type: Boolean, default: false }
-})
-const emit = defineEmits(['close'])
-const currentIndex = ref(props.initialIndex)
+const props = defineProps<{
+  images?: string[]
+  initialIndex?: number
+  show?: boolean
+}>()
 
-watch(() => props.show, (val) => {
-  if (val) {
-    currentIndex.value = props.initialIndex
-    document.addEventListener('keydown', handleKeydown)
-  } else {
-    document.removeEventListener('keydown', handleKeydown)
-  }
-})
+const emit = defineEmits<{
+  close: []
+}>()
 
-const prev = () => { if (currentIndex.value > 0) currentIndex.value-- }
-const next = () => { if (currentIndex.value < props.images.length - 1) currentIndex.value++ }
+const currentIndex = ref(props.initialIndex ?? 0)
 
-const handleKeydown = (e) => {
+let bodyOverflowCount = 0
+
+watch(
+  () => props.show,
+  (val) => {
+    if (val) {
+      bodyOverflowCount++
+      if (bodyOverflowCount === 1) {
+        document.body.style.overflow = 'hidden'
+      }
+      document.addEventListener('keydown', handleKeydown)
+    } else {
+      bodyOverflowCount = Math.max(0, bodyOverflowCount - 1)
+      if (bodyOverflowCount === 0) {
+        document.body.style.overflow = ''
+      }
+      document.removeEventListener('keydown', handleKeydown)
+    }
+  },
+  { immediate: true }
+)
+
+const prev = (): void => {
+  if (currentIndex.value > 0) currentIndex.value--
+}
+const next = (): void => {
+  if (props.images && currentIndex.value < props.images.length - 1) currentIndex.value++
+}
+
+const handleKeydown = (e: KeyboardEvent): void => {
   if (e.key === 'Escape') emit('close')
   if (e.key === 'ArrowLeft') prev()
   if (e.key === 'ArrowRight') next()
@@ -29,19 +50,32 @@ const handleKeydown = (e) => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleKeydown)
+  bodyOverflowCount = Math.max(0, bodyOverflowCount - 1)
+  if (bodyOverflowCount === 0) {
+    document.body.style.overflow = ''
+  }
 })
-
-
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="preview">
-      <div v-if="show" class="preview-overlay" role="dialog" aria-modal="true" @click.self="emit('close')" tabindex="0">
+      <div
+        v-if="show && images?.length"
+        class="preview-overlay"
+        role="dialog"
+        aria-modal="true"
+        @click.self="emit('close')"
+        tabindex="0"
+      >
         <button class="preview-close" aria-label="关闭" @click="emit('close')">&times;</button>
-        <button v-if="images.length > 1" class="preview-nav prev" aria-label="上一张" @click="prev">&#8249;</button>
+        <button v-if="images.length > 1" class="preview-nav prev" aria-label="上一张" @click="prev">
+          &#8249;
+        </button>
         <img :src="images[currentIndex]" class="preview-img" @click.stop />
-        <button v-if="images.length > 1" class="preview-nav next" aria-label="下一张" @click="next">&#8250;</button>
+        <button v-if="images.length > 1" class="preview-nav next" aria-label="下一页" @click="next">
+          &#8250;
+        </button>
         <div class="preview-counter">{{ currentIndex + 1 }} / {{ images.length }}</div>
       </div>
     </Transition>
@@ -58,7 +92,7 @@ onBeforeUnmount(() => {
   background: rgba(0, 0, 0, 0.85);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  z-index: 20000;
+  z-index: var(--z-preview);
   cursor: zoom-out;
 }
 

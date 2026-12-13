@@ -1,11 +1,11 @@
 package com.example.edu_project.controller;
 
-import com.example.edu_project.common.enums.BaseErrorCode;
 import com.example.edu_project.common.exception.BusinessException;
-import com.example.edu_project.dto.RegisterVerifyRequest;
-import com.example.edu_project.dto.SendRegisterCodeRequest;
-import com.example.edu_project.service.EmailService;
-import com.example.edu_project.service.SysUserService;
+import com.example.edu_project.controller.auth.AuthController;
+import com.example.edu_project.dto.auth.RegisterVerifyRequest;
+import com.example.edu_project.dto.auth.SendRegisterCodeRequest;
+import com.example.edu_project.service.auth.EmailService;
+import com.example.edu_project.service.auth.SysUserService;
 import com.example.edu_project.utils.JwtUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,10 +16,12 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * AuthController 单元测试

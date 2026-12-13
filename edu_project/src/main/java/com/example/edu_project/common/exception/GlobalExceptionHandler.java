@@ -2,36 +2,33 @@ package com.example.edu_project.common.exception;
 
 import com.example.edu_project.common.result.Result;
 import com.example.edu_project.utils.LogUtils;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.catalina.connector.ClientAbortException;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.BindException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.multipart.support.MissingServletRequestPartException;
-import org.springframework.beans.TypeMismatchException;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
-
-import org.apache.catalina.connector.ClientAbortException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
-
-import jakarta.validation.ConstraintViolationException;
-import com.fasterxml.jackson.databind.exc.InvalidFormatException;
-import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.io.IOException;
 
@@ -47,9 +44,10 @@ public class GlobalExceptionHandler {
      * 处理业务异常
      */
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<Result<Void>> handleBusinessException(BusinessException e) {
+    public ResponseEntity<Result<Void>> handleBusinessException(BusinessException e, HttpServletRequest request) {
         log.warn("[EXCEPTION] Business: code={}, message={}", e.getCode(), e.getMessage());
-        LogUtils.logSecurityEvent("BUSINESS_EXCEPTION", e.getMessage(), null);
+        String clientIp = LogUtils.getClientIp(request);
+        LogUtils.logSecurityEvent("BUSINESS_EXCEPTION", e.getMessage(), clientIp);
         int httpStatus;
         switch (e.getCode()) {
             case 400: case 401: case 403: case 404: case 409: case 429: case 500:
@@ -103,6 +101,11 @@ public class GlobalExceptionHandler {
     /**
      * 处理404资源不存在异常
      */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Result<Void>> handleMissingStaticResource(NoResourceFoundException error) {
+        return ResponseEntity.status(404).body(Result.error(404, "资源不存在"));
+    }
+
     @ExceptionHandler(NoHandlerFoundException.class)
     public ResponseEntity<Result<Void>> handleNoHandlerFoundException(NoHandlerFoundException e) {
         log.warn("[EXCEPTION] NotFound: {}", e.getRequestURL());
@@ -200,9 +203,9 @@ public class GlobalExceptionHandler {
      * 处理访问拒绝异常（权限不足）
      */
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<Result<Void>> handleAccessDeniedException(AccessDeniedException e) {
+    public ResponseEntity<Result<Void>> handleAccessDeniedException(AccessDeniedException e, HttpServletRequest request) {
         log.warn("[EXCEPTION] AccessDenied: {}", e.getMessage());
-        LogUtils.logSecurityEvent("ACCESS_DENIED", e.getMessage(), null);
+        LogUtils.logSecurityEvent("ACCESS_DENIED", e.getMessage(), LogUtils.getClientIp(request));
         return ResponseEntity.status(403).body(Result.error(403, "权限不足，拒绝访问"));
     }
 
@@ -210,9 +213,9 @@ public class GlobalExceptionHandler {
      * 处理认证异常（未登录或认证失败）
      */
     @ExceptionHandler(AuthenticationException.class)
-    public ResponseEntity<Result<Void>> handleAuthenticationException(AuthenticationException e) {
+    public ResponseEntity<Result<Void>> handleAuthenticationException(AuthenticationException e, HttpServletRequest request) {
         log.warn("[EXCEPTION] Authentication: {}", e.getMessage());
-        LogUtils.logSecurityEvent("AUTH_FAILED", e.getMessage(), null);
+        LogUtils.logSecurityEvent("AUTH_FAILED", e.getMessage(), LogUtils.getClientIp(request));
         return ResponseEntity.status(401).body(Result.error(401, "认证失败，请先登录"));
     }
 
@@ -260,7 +263,7 @@ public class GlobalExceptionHandler {
      * 最后的兜底异常处理
      */
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Result<?>> handleException(Exception e) {
+    public ResponseEntity<Result<Void>> handleException(Exception e) {
         log.error("Unexpected error: ", e);
         return ResponseEntity.status(500).body(Result.error("服务器内部错误"));
     }

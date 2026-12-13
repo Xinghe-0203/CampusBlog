@@ -1,39 +1,44 @@
-<script>
-let bodyOverflowCount = 0
-</script>
-
-<script setup>
+<script setup lang="ts">
 import { watch, onBeforeUnmount } from 'vue'
 
-const props = defineProps({
-  show: { type: Boolean, default: false },
-  title: { type: String, default: '' },
-  width: { type: String, default: '520px' },
-  closable: { type: Boolean, default: true }
-})
-const emit = defineEmits(['close'])
+let bodyOverflowCount = 0
 
-const handleKeydown = (e) => {
+const props = defineProps<{
+  show?: boolean
+  title?: string
+  width?: string
+  closable?: boolean
+}>()
+
+const emit = defineEmits<{
+  close: []
+}>()
+
+const handleKeydown = (e: KeyboardEvent): void => {
   if (e.key === 'Escape' && props.closable && props.show) {
     emit('close')
   }
 }
 
-watch(() => props.show, (val) => {
-  if (val) {
-    bodyOverflowCount++
-    if (bodyOverflowCount === 1) {
-      document.body.style.overflow = 'hidden'
+watch(
+  () => props.show,
+  (val) => {
+    if (val) {
+      bodyOverflowCount++
+      if (bodyOverflowCount === 1) {
+        document.body.style.overflow = 'hidden'
+      }
+      document.addEventListener('keydown', handleKeydown)
+    } else {
+      bodyOverflowCount = Math.max(0, bodyOverflowCount - 1)
+      if (bodyOverflowCount === 0) {
+        document.body.style.overflow = ''
+      }
+      document.removeEventListener('keydown', handleKeydown)
     }
-    document.addEventListener('keydown', handleKeydown)
-  } else {
-    bodyOverflowCount = Math.max(0, bodyOverflowCount - 1)
-    if (bodyOverflowCount === 0) {
-      document.body.style.overflow = ''
-    }
-    document.removeEventListener('keydown', handleKeydown)
-  }
-}, { immediate: true })
+  },
+  { immediate: true }
+)
 
 onBeforeUnmount(() => {
   bodyOverflowCount = Math.max(0, bodyOverflowCount - 1)
@@ -47,11 +52,19 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <Transition name="modal">
-      <div v-if="show" class="modal-overlay" role="dialog" aria-modal="true" @click.self="closable && emit('close')">
+      <div
+        v-if="show"
+        class="modal-overlay"
+        role="dialog"
+        aria-modal="true"
+        @click.self="closable && emit('close')"
+      >
         <div class="modal-content" :style="{ maxWidth: width }">
           <div class="modal-header">
             <h3>{{ title }}</h3>
-            <button v-if="closable" class="modal-close" aria-label="关闭" @click="emit('close')">&times;</button>
+            <button v-if="closable" class="modal-close" aria-label="关闭" @click="emit('close')">
+              &times;
+            </button>
           </div>
           <div class="modal-body"><slot /></div>
           <div v-if="$slots.footer" class="modal-footer"><slot name="footer" /></div>
@@ -72,11 +85,12 @@ onBeforeUnmount(() => {
   background: rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-  z-index: 10000;
+  z-index: var(--z-modal);
 }
 
 .modal-content {
   width: 90%;
+  max-width: 580px;
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -149,11 +163,15 @@ onBeforeUnmount(() => {
 }
 
 .modal-enter-active .modal-content {
-  transition: transform var(--duration-slow) cubic-bezier(0.34, 1.56, 0.64, 1), opacity var(--duration-normal) ease;
+  transition:
+    transform var(--duration-slow) cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity var(--duration-normal) ease;
 }
 
 .modal-leave-active .modal-content {
-  transition: transform var(--duration-normal) ease, opacity var(--duration-normal) ease;
+  transition:
+    transform var(--duration-normal) ease,
+    opacity var(--duration-normal) ease;
 }
 
 .modal-enter-from {

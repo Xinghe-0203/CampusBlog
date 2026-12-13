@@ -18,6 +18,12 @@ public interface BlogCollectMapper extends BaseMapper<BlogCollect> {
     int logicalDeleteById(@Param("id") Long id);
 
     /**
+     * 恢复已逻辑删除的记录（绕过 @TableLogic，直接设置 is_deleted = 0）
+     */
+    @Update("UPDATE blog_collect SET is_deleted = 0, create_time = #{now} WHERE id = #{id} AND is_deleted = 1")
+    int logicalRestoreById(@Param("id") Long id, @Param("now") java.time.LocalDateTime now);
+
+    /**
      * 查询活跃收藏记录（绕过 @TableLogic，兼容 is_deleted = 0 和 NULL）
      */
     @Select("SELECT * FROM blog_collect WHERE user_id = #{userId} AND post_id = #{postId} AND (is_deleted = 0 OR is_deleted IS NULL) LIMIT 1")
@@ -46,15 +52,15 @@ public interface BlogCollectMapper extends BaseMapper<BlogCollect> {
      */
     @Select("<script>" +
             "SELECT * FROM blog_collect " +
-            "WHERE user_id = #{userId} AND (is_deleted = 0 OR is_deleted IS NULL) " +
-            "ORDER BY create_time DESC " +
+            "WHERE user_id = #{userId} AND (is_deleted = 0 OR is_deleted IS NULL) AND EXISTS (SELECT 1 FROM blog_post p WHERE p.id = blog_collect.post_id AND p.status = 1 AND p.is_deleted = 0) " +
+            "ORDER BY create_time DESC, id DESC " +
             "LIMIT #{offset}, #{limit}" +
             "</script>")
-    List<BlogCollect> selectPageByUserId(@Param("userId") Long userId, @Param("offset") int offset, @Param("limit") int limit);
+    List<BlogCollect> selectPageByUserId(@Param("userId") Long userId, @Param("offset") long offset, @Param("limit") int limit);
 
     /**
      * 统计用户收藏记录总数（绕过 @TableLogic，兼容 is_deleted = 0 和 NULL）
      */
-    @Select("SELECT COUNT(*) FROM blog_collect WHERE user_id = #{userId} AND (is_deleted = 0 OR is_deleted IS NULL)")
+    @Select("SELECT COUNT(*) FROM blog_collect WHERE user_id = #{userId} AND (is_deleted = 0 OR is_deleted IS NULL) AND EXISTS (SELECT 1 FROM blog_post p WHERE p.id = blog_collect.post_id AND p.status = 1 AND p.is_deleted = 0)")
     Long countByUserId(@Param("userId") Long userId);
 }

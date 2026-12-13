@@ -27,31 +27,27 @@ public class FineGrainedLockManager {
         void touch() {
             this.lastAccessTime = System.currentTimeMillis();
         }
-
-        boolean isExpired() {
-            return System.currentTimeMillis() - lastAccessTime > LOCK_EXPIRE_MS;
-        }
     }
 
     /**
-     * 获取锁，如果锁已过期则移除并返回新锁
-     * 当锁数量超过MAX_LOCKS_SIZE时，触发主动清理移除过期锁
-     * 每次访问都会刷新lastAccessTime，避免正在活跃使用的锁被清理
+     * 获取锁对象
+     * 当锁数量超过MAX_LOCKS_SIZE时，触发主动清理移除最久未访问的锁
+     * 注意：锁不会过期，因为过期可能导致synchronized互斥失效
      * @param lockKey 锁的key
      * @return 锁对象
      */
     public Object getLock(String lockKey) {
-        // 主动清理过期锁，防止内存泄漏
+        // 主动清理过多的锁，防止内存泄漏
         if (locks.size() >= MAX_LOCKS_SIZE) {
-            locks.entrySet().removeIf(entry -> entry.getValue().isExpired());
+            // 移除最久未访问的条目（LRU淘汰）
+            locks.entrySet().stream()
+                .min((a, b) -> Long.compare(a.getValue().lastAccessTime, b.getValue().lastAccessTime))
+                .ifPresent(oldest -> locks.remove(oldest.getKey()));
         }
 
-        // 使用compute原子操作确保线程安全：
-        // 1. 如果锁不存在或已过期，创建新锁
-        // 2. 如果锁有效，更新访问时间并返回
-        // 整个检查-创建/更新过程在单一原子操作中完成，不存在竞态窗口
+        // 使用compute原子操作确保线程安全
         LockEntry entry = locks.compute(lockKey, (key, existing) -> {
-            if (existing == null || existing.isExpired()) {
+            if (existing == null) {
                 return new LockEntry(new Object());
             }
             existing.touch();

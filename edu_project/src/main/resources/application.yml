@@ -1,5 +1,5 @@
 # =============================================================================
-# 校园博客论坛系统 - 应用配置文件
+# 校园圈 - 应用配置文件
 # =============================================================================
 # 说明：将 application.properties 重命名为 application.yml，
 #       YAML 格式更清晰易读，适合复杂配置。
@@ -13,12 +13,12 @@
 # Spring 基础配置
 spring:
   application:
-    name: campus-blog-forum  # 应用名称
+    name: campus-circle  # 应用名称
 
   # ==================== MVC 配置 ====================
   mvc:
     throw-exception-if-no-handler-found: true # 404时抛出异常，便于统一处理
-    log-request-details: true # 记录请求详情
+    log-request-details: false # 不记录认证或表单请求细节
 
   # ==================== Caffeine 本地缓存配置 ====================
   cache:
@@ -27,36 +27,17 @@ spring:
       spec: maximumSize=1000,expireAfterWrite=300s
 
   # ==================== 数据源配置 ====================
-  datasource:
-    # 驱动类名：MySQL 8.x 使用 com.mysql.cj.jdbc.Driver
-    driver-class-name: com.mysql.cj.jdbc.Driver
-
-    # 数据库连接 URL
-    # 【重要】请在 .env 文件中配置 DB_HOST, DB_PORT, DB_NAME
-    url: jdbc:mysql://${DB_HOST}:${DB_PORT}/${DB_NAME}?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-
-    # 数据库用户名
-    username: ${DB_USERNAME}
-
-    # 数据库密码
-    # 【重要】请在 .env 文件中配置 DB_PASSWORD
-    password: ${DB_PASSWORD}
-
-    # HikariCP 连接池配置（Spring Boot 默认连接池，性能最优）
-    hikari:
-      minimum-idle: 5          # 最小空闲连接数
-      maximum-pool-size: 20     # 最大连接池大小
-      auto-commit: true         # 自动提交事务
-      idle-timeout: 30000      # 空闲连接超时时间（毫秒）
-      pool-name: CampusBlogHikariCP  # 连接池名称
-      max-lifetime: 1800000     # 连接最大生命周期（毫秒）
-      connection-timeout: 30000 # 连接超时时间（毫秒）
+  # 注意：数据源由 DatabaseConfig.java 根据 DB_TYPE 环境变量动态配置
+  # MySQL: 使用 HikariCP 连接池，配置项见 DatabaseConfig
+  # SQLite: 使用 WAL 模式，单连接池
 
   # ==================== Jackson 配置（JSON 序列化） ====================
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss  # 日期格式
     time-zone: GMT+8                    # 时区设置
     default-property-inclusion: non_null # 只序列化非空字段
+    serialization:
+      write-dates-as-timestamps: false  # 禁用时间戳格式，使用date-format
 
   # ==================== 文件上传配置 ====================
   servlet:
@@ -69,20 +50,23 @@ spring:
 
   # ==================== 邮件配置 ====================
   mail:
-    host: ${MAIL_HOST:smtp.example.com}
+    host: ${MAIL_HOST:}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
+    protocol: smtp
     properties:
       mail:
         smtp:
-          auth: true
+          auth: ${MAIL_SMTP_AUTH:true}
           starttls:
-            enable: true
+            enable: ${MAIL_STARTTLS_ENABLED:true}
+          ssl:
+            enable: ${MAIL_SSL_ENABLED:false}
+          ssl.checkserveridentity: true
           connectiontimeout: 5000
           timeout: 5000
           writetimeout: 5000
-        from: ${MAIL_FROM:noreply@example.com}
 
 # ==================== MyBatis Plus 配置 ====================
 mybatis-plus:
@@ -109,16 +93,22 @@ mybatis-plus:
 # ==================== 服务器配置 ====================
 server:
   port: ${SERVER_PORT:8825}  # 应用启动端口号（可通过环境变量配置）
-  servlet:
-    context-path: /api  # 应用访问路径前缀（所有接口以 /api 开头）
+  compression:
+    enabled: true
+    mime-types: application/json,application/xml,text/html,text/css,text/javascript
+    min-response-size: 1024
+
+# Spring MVC 只给 REST 控制器加前缀，保留根路径给打包的 Vue 界面。
+campus:
+  api-prefix: /api
 
 # ==================== Knife4j (Swagger) API 文档配置 ====================
 springdoc:
   api-docs:
-    enabled: true               # 开启 API 文档
+    enabled: ${SWAGGER_ENABLED:true}               # 开启 API 文档
     path: /v3/api-docs          # API 文档路径
   swagger-ui:
-    enabled: true               # 开启 Swagger UI
+    enabled: ${SWAGGER_ENABLED:true}               # 开启 Swagger UI
     path: /swagger-ui.html      # Swagger UI 访问路径
 
 # Knife4j 增强配置
@@ -129,8 +119,8 @@ knife4j:
 
 # ==================== JWT 配置 ====================
 jwt:
-  # 【重要】请在 .env 文件中配置 JWT_SECRET（不能有默认值）
-  secret: ${JWT_SECRET}
+  # 未显式指定时从启动目录读取或初始化持久随机密钥。
+  secret: ${JWT_SECRET:}
   expiration: ${JWT_EXPIRATION:86400000}           # 24小时（毫秒）
   refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000}  # 7天（毫秒）
 
@@ -148,6 +138,7 @@ avatar:
 
 # ==================== 邮件服务配置 ====================
 mail:
+  from: ${MAIL_FROM:${MAIL_USERNAME:}}  # 发件人地址，优先使用 MAIL_FROM，否则使用 MAIL_USERNAME
   verification:
     expire-minutes: 5        # 验证码有效期（分钟）
     max-verify-attempts: 3   # 最大验证尝试次数
@@ -156,7 +147,7 @@ mail:
 # ==================== CORS 配置 ====================
 # 允许的跨域来源（通过环境变量 CORS_ALLOWED_ORIGINS 配置）
 # 多个来源用逗号分隔，生产环境应使用具体端口
-# 示例: http://localhost:8080,http://127.0.0.1:8080,https://campus-blog.com
+# 示例: http://localhost:8080,http://127.0.0.1:8080,https://campus.example.org
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:8825,http://127.0.0.1:3000}
 
@@ -198,7 +189,7 @@ management:
     app:
       name: ${spring.application.name}
       version: ${project.version:0.0.1-SNAPSHOT}
-      description: 校园博客论坛系统
+      description: 校园圈
     java:
       version: ${java.version}
     spring:

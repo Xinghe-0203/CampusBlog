@@ -4,7 +4,7 @@ import com.example.edu_project.event.CollectCreatedEvent;
 import com.example.edu_project.event.CommentCreatedEvent;
 import com.example.edu_project.event.FollowCreatedEvent;
 import com.example.edu_project.event.LikeCreatedEvent;
-import com.example.edu_project.service.NotificationService;
+import com.example.edu_project.service.social.NotificationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
@@ -34,11 +34,11 @@ public class NotificationEventListener {
     public void handleCommentCreated(CommentCreatedEvent event) {
         try {
             // 不给自己发通知
-            if (Objects.equals(event.getCommenterUserId(), event.getPostAuthorUserId())) {
+            if (Objects.equals(event.getCommenterUserId(), event.getRecipientUserId())) {
                 return;
             }
 
-            String notifyType = event.isReply() ? "reply" : "comment";
+            String notifyType = event.isReply() ? "REPLY" : "COMMENT";
             String notifyTitle = event.isReply() ? "有人回复了你的评论" : "有人评论了你的文章";
             String notifyContent = event.isReply()
                     ? "用户回复了你的评论：" + event.getContent()
@@ -49,8 +49,8 @@ public class NotificationEventListener {
                     notifyTitle,
                     notifyContent,
                     event.getCommenterUserId(),
-                    event.getPostAuthorUserId(),
-                    "post",
+                    event.getRecipientUserId(),
+                    "POST",
                     event.getPostId()
             );
         } catch (Exception e) {
@@ -73,12 +73,12 @@ public class NotificationEventListener {
             }
 
             notificationService.sendNotification(
-                    "like",
+                    "LIKE",
                     "有人点赞了你的文章",
                     "用户点赞了你的文章：" + event.getPostTitle(),
                     event.getUserId(),
                     event.getPostAuthorId(),
-                    "post",
+                    "POST",
                     event.getPostId()
             );
         } catch (Exception e) {
@@ -101,13 +101,13 @@ public class NotificationEventListener {
             }
 
             notificationService.sendNotification(
-                    "follow",
+                    "FOLLOW",
                     "有人关注了你",
                     "用户关注了你",
                     event.getFollowerId(),
                     event.getFollowingId(),
-                    "user",
-                    event.getFollowingId()
+                    "USER",
+                    event.getFollowerId()
             );
         } catch (Exception e) {
             // 记录日志但不要影响业务流程
@@ -130,12 +130,12 @@ public class NotificationEventListener {
             }
 
             notificationService.sendNotification(
-                    "collect",
+                    "COLLECT",
                     "有人收藏了你的文章",
                     "用户收藏了你的文章：" + event.getPostTitle(),
                     event.getUserId(),
                     event.getPostAuthorId(),
-                    "post",
+                    "POST",
                     event.getPostId()
             );
         } catch (Exception e) {

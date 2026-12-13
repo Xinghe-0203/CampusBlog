@@ -38,6 +38,19 @@ CREATE TABLE IF NOT EXISTS sys_user (
     is_deleted INT DEFAULT 0
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uk_user_email ON sys_user(email);
+
+-- 设备会话仅保留令牌标识和有效期，暂存码及明文令牌不入库。
+CREATE TABLE IF NOT EXISTS sys_user_session (
+    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id     BIGINT NOT NULL,
+    access_id   VARCHAR(36) NOT NULL UNIQUE,
+    refresh_id  VARCHAR(36) NOT NULL UNIQUE,
+    expires_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_session_user ON sys_user_session(user_id, id);
+CREATE INDEX IF NOT EXISTS ix_session_expiry ON sys_user_session(expires_at);
+
 -- ============================================================================
 -- 表二：帖子/文章表 (blog_post)
 -- ============================================================================
@@ -55,7 +68,7 @@ CREATE TABLE IF NOT EXISTS blog_post (
     comment_count INT DEFAULT 0,
     collect_count INT DEFAULT 0,
     share_count INT DEFAULT 0,
-    status INT DEFAULT 0,
+    status INT DEFAULT 1,
     reviewer_id BIGINT,
     review_time TIMESTAMP NULL,
     reject_reason VARCHAR(500),
@@ -354,3 +367,16 @@ CREATE TABLE IF NOT EXISTS blog_message (
     create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     is_deleted INT DEFAULT 0
 );
+
+-- 校园圈私人收藏；只保存所有者与动态 ID，不复制内容。
+CREATE TABLE IF NOT EXISTS blog_circle_bookmark (
+    bookmark_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    owner_id BIGINT NOT NULL,
+    post_id BIGINT NOT NULL,
+    saved_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (owner_id, post_id),
+    FOREIGN KEY (owner_id) REFERENCES sys_user (id) ON DELETE CASCADE,
+    FOREIGN KEY (post_id) REFERENCES blog_circle_post (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_circle_bookmark_owner_order ON blog_circle_bookmark (owner_id, bookmark_id);
+CREATE INDEX IF NOT EXISTS idx_circle_bookmark_post ON blog_circle_bookmark (post_id);

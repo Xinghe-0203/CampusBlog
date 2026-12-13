@@ -5,11 +5,24 @@
         <h2>用户管理</h2>
         <div class="search-bar glass">
           <div class="search-input-wrapper">
-            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="8"/>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            <svg
+              class="search-icon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
-            <input v-model="searchQuery" type="text" placeholder="搜索用户名、邮箱..." @keyup.enter="fetchUsers" />
+            <input
+              v-model="searchQuery"
+              type="text"
+              placeholder="搜索用户名、邮箱..."
+              @keyup.enter="fetchUsers"
+            />
           </div>
           <button class="btn btn-primary btn-sm" @click="fetchUsers">搜索</button>
         </div>
@@ -47,8 +60,17 @@
       </div>
 
       <div v-else-if="error" class="error-state glass">
-        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+        <svg
+          width="48"
+          height="48"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="8" x2="12" y2="12" />
+          <line x1="12" y1="16" x2="12.01" y2="16" />
         </svg>
         <h3>{{ error }}</h3>
         <button class="btn btn-primary" @click="fetchUsers">重试</button>
@@ -72,9 +94,16 @@
             <tr v-if="users.length === 0">
               <td colspan="8" class="empty-cell">
                 <div class="empty-content">
-                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                    <circle cx="9" cy="7" r="4"/>
+                  <svg
+                    width="48"
+                    height="48"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                  >
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
                   </svg>
                   <span>暂无用户数据</span>
                 </div>
@@ -84,20 +113,33 @@
               <td class="id-cell">{{ user.id }}</td>
               <td>
                 <div class="user-cell">
-                  <img :src="user.avatar || '/default-avatar.png'" :alt="user.username" class="user-avatar" />
+                  <img
+                    :src="user.avatar || '/default-avatar.png'"
+                    :alt="user.username"
+                    class="user-avatar"
+                  />
                   <span class="username">{{ user.nickname || user.username }}</span>
                 </div>
               </td>
               <td class="email-cell">{{ user.email }}</td>
               <td>
                 <span class="badge" :class="user.role === 'admin' ? 'badge-warning' : 'badge-info'">
-                  <span class="badge-dot" :class="user.role === 'admin' ? 'warning' : 'info'"></span>
+                  <span
+                    class="badge-dot"
+                    :class="user.role === 'admin' ? 'warning' : 'info'"
+                  ></span>
                   {{ user.role === 'admin' ? '管理员' : '用户' }}
                 </span>
               </td>
               <td>
-                <span class="status-badge" :class="user.status === 1 ? 'status-active' : 'status-disabled'">
-                  <span class="status-dot" :class="user.status === 1 ? 'active' : 'disabled'"></span>
+                <span
+                  class="status-badge"
+                  :class="user.status === 1 ? 'status-active' : 'status-disabled'"
+                >
+                  <span
+                    class="status-dot"
+                    :class="user.status === 1 ? 'active' : 'disabled'"
+                  ></span>
                   {{ user.status === 1 ? '正常' : '禁用' }}
                 </span>
               </td>
@@ -110,13 +152,23 @@
               <td class="time-cell">{{ formatDate(user.createTime) }}</td>
               <td>
                 <div class="actions">
-                  <button class="btn btn-xs btn-ghost" @click="toggleUserStatus(user)" :title="user.status === 1 ? '禁用' : '启用'">
+                  <button
+                    class="btn btn-xs btn-ghost"
+                    @click="toggleUserStatus(user)"
+                    :title="user.status === 1 ? '禁用' : '启用'"
+                  >
                     {{ user.status === 1 ? '禁用' : '启用' }}
                   </button>
-                  <button class="btn btn-xs btn-ghost" :class="user.banned ? 'btn-success-outline' : 'btn-danger-outline'" @click="toggleBan(user)">
+                  <button
+                    class="btn btn-xs btn-ghost"
+                    :class="user.banned ? 'btn-success-outline' : 'btn-danger-outline'"
+                    @click="toggleBan(user)"
+                  >
                     {{ user.banned ? '解封' : '封禁' }}
                   </button>
-                  <button class="btn btn-xs btn-ghost" @click="resetPassword(user)">重置密码</button>
+                  <button class="btn btn-xs btn-ghost" @click="resetPassword(user)">
+                    重置密码
+                  </button>
                 </div>
               </td>
             </tr>
@@ -126,39 +178,91 @@
 
       <div v-if="totalPages > 1" class="pagination-wrapper">
         <div class="pagination glass">
-          <button class="pagination-btn" :disabled="currentPage <= 1" @click="changePage(currentPage - 1)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+          <button
+            class="pagination-btn"
+            :disabled="currentPage <= 1"
+            @click="changePage(currentPage - 1)"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
             上一页
           </button>
           <span class="page-info">第 {{ currentPage }} / {{ totalPages }} 页</span>
-          <button class="pagination-btn" :disabled="currentPage >= totalPages" @click="changePage(currentPage + 1)">
+          <button
+            class="pagination-btn"
+            :disabled="currentPage >= totalPages"
+            @click="changePage(currentPage + 1)"
+          >
             下一页
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
           </button>
         </div>
       </div>
     </div>
     <ConfirmDialog />
+    <Modal :show="showPasswordDialog" title="新密码" @close="showPasswordDialog = false">
+      <div class="password-display">
+        <code class="password-code">{{ newPassword }}</code>
+        <button class="btn btn-sm btn-outline" @click="copyPassword">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+          复制
+        </button>
+      </div>
+      <p class="password-warning">请将密码安全地发送给用户，关闭后将无法再次查看</p>
+      <template #footer>
+        <button class="btn btn-primary" @click="showPasswordDialog = false">关闭</button>
+      </template>
+    </Modal>
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { adminApi } from '../../api/admin'
-import { formatDate } from '../../utils'
+import { formatDate, copyToClipboard } from '../../utils'
 import { useLogger } from '../../utils/logger'
 import { toast } from '../../utils/toast'
 import { useConfirm } from '../../composables/useConfirm'
+import Modal from '../../components/common/Modal.vue'
 
 const logger = useLogger('AdminUsers')
 const { confirm, ConfirmDialog } = useConfirm()
 
-const users = ref([])
+const users = ref<any[]>([])
 const searchQuery = ref('')
 const currentPage = ref(1)
 const totalPages = ref(1)
 const loading = ref(true)
 const error = ref('')
+const showPasswordDialog = ref(false)
+const newPassword = ref('')
 
 const fetchUsers = async () => {
   loading.value = true
@@ -172,7 +276,7 @@ const fetchUsers = async () => {
     const pageData = response.data || {}
     users.value = pageData.records || []
     totalPages.value = pageData.pages || 1
-  } catch (err) {
+  } catch (err: any) {
     logger.error('Failed to fetch users', { error: err.message })
     error.value = '加载失败，请重试'
     users.value = []
@@ -181,7 +285,7 @@ const fetchUsers = async () => {
   }
 }
 
-const toggleUserStatus = async (user) => {
+const toggleUserStatus = async (user: any) => {
   const newStatus = user.status === 1 ? 0 : 1
   const action = newStatus === 1 ? '启用' : '禁用'
   const ok = await confirm(`确定${action}该用户吗？`, `${action}用户`)
@@ -190,27 +294,36 @@ const toggleUserStatus = async (user) => {
     await adminApi.handleUserStatus(user.id, { status: newStatus })
     user.status = newStatus
     toast.success(`${action}成功`)
-  } catch (err) {
+  } catch (err: any) {
     logger.error('Failed to toggle user status', { error: err.message })
     toast.error('操作失败')
   }
 }
 
-const resetPassword = async (user) => {
+const resetPassword = async (user: any) => {
   const ok = await confirm('确定重置该用户密码吗？重置后的密码将显示一次，请注意保管。', '重置密码')
   if (!ok) return
   try {
     const res = await adminApi.resetUserPassword(user.id)
-    const newPassword = res.data
-    toast.success('密码已重置成功，请告知用户尽快登录修改密码')
-    alert(`用户 ${user.nickname || user.username} 的新密码为: ${newPassword}\n\n请妥善保管此密码，关闭后将无法再次查看。`)
-  } catch (err) {
+    newPassword.value = res.data as string
+    showPasswordDialog.value = true
+    toast.success('密码已重置成功')
+  } catch (err: any) {
     logger.error('Failed to reset password', { error: err.message })
     toast.error('操作失败')
   }
 }
 
-const toggleBan = async (user) => {
+const copyPassword = async () => {
+  const ok = await copyToClipboard(newPassword.value)
+  if (ok) {
+    toast.success('密码已复制到剪贴板')
+  } else {
+    toast.error('复制失败，请手动复制')
+  }
+}
+
+const toggleBan = async (user: any) => {
   const action = user.banned ? '解封' : '封禁'
   const ok = await confirm(`确定${action}该用户吗？`, `${action}用户`)
   if (!ok) return
@@ -218,13 +331,13 @@ const toggleBan = async (user) => {
     await adminApi.banUser(user.id, !user.banned)
     user.banned = !user.banned
     toast.success(`${action}成功`)
-  } catch (err) {
+  } catch (err: any) {
     logger.error('Failed to toggle ban', { error: err.message })
     toast.error('操作失败')
   }
 }
 
-const changePage = (page) => {
+const changePage = (page: number) => {
   currentPage.value = page
   fetchUsers()
 }
@@ -328,7 +441,7 @@ onMounted(() => {
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
   pointer-events: none;
   z-index: 1;
 }
@@ -424,8 +537,12 @@ onMounted(() => {
   border-radius: var(--radius-full);
 }
 
-.badge-dot.warning { background: var(--warning); }
-.badge-dot.info { background: var(--info); }
+.badge-dot.warning {
+  background: var(--warning);
+}
+.badge-dot.info {
+  background: var(--info);
+}
 
 .status-badge {
   display: inline-flex;
@@ -464,10 +581,14 @@ onMounted(() => {
 }
 
 .status-dot.active,
-.status-dot.normal { background: var(--success); }
+.status-dot.normal {
+  background: var(--success);
+}
 
 .status-dot.disabled,
-.status-dot.banned { background: var(--error); }
+.status-dot.banned {
+  background: var(--error);
+}
 
 .actions {
   display: flex;
@@ -549,20 +670,30 @@ onMounted(() => {
 .sk-line {
   height: 14px;
   border-radius: 4px;
-  background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-highlight) 50%, var(--skeleton-base) 75%);
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-base) 25%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 75%
+  );
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
 
-.sk-line.w-30 { width: 30%; }
-.sk-line.w-40 { width: 40%; }
-.sk-line.w-50 { width: 50%; }
-.sk-line.w-60 { width: 60%; }
-.sk-line.w-70 { width: 70%; }
-
-@keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+.sk-line.w-30 {
+  width: 30%;
+}
+.sk-line.w-40 {
+  width: 40%;
+}
+.sk-line.w-50 {
+  width: 50%;
+}
+.sk-line.w-60 {
+  width: 60%;
+}
+.sk-line.w-70 {
+  width: 70%;
 }
 
 @media (max-width: 768px) {
@@ -578,5 +709,47 @@ onMounted(() => {
   .actions {
     flex-direction: column;
   }
+}
+
+.password-display {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
+  background: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  margin-bottom: var(--spacing-md);
+}
+
+.password-code {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--primary);
+  word-break: break-all;
+  user-select: all;
+}
+
+.btn-outline {
+  background: transparent;
+  border: 1px solid var(--glass-border);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-outline:hover {
+  background: var(--primary-light);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.password-warning {
+  font-size: 0.8125rem;
+  color: var(--warning);
+  line-height: 1.5;
 }
 </style>

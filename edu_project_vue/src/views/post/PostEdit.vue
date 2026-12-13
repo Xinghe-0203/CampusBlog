@@ -1,58 +1,191 @@
 <template>
   <div class="post-edit-page">
     <button class="back-btn glass" @click="router.back()">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+      >
+        <polyline points="15 18 9 12 15 6" />
+      </svg>
       返回
     </button>
-    
+
     <div v-if="isLoading" class="loading-state glass">
       <div class="loading-spinner"></div>
       <p>加载中...</p>
     </div>
-    
-    <div v-else class="edit-container">
+
+    <div v-else class="edit-container" :inert="publishing">
       <!-- 编辑器头部 -->
       <div class="editor-header glass">
         <div class="header-top">
-          <input v-model="form.title" type="text" class="title-input" placeholder="请输入文章标题..." maxlength="200" />
+          <input
+            v-model="form.title"
+            type="text"
+            class="title-input"
+            placeholder="请输入文章标题..."
+            maxlength="200"
+          />
           <div class="header-actions">
             <span class="save-status" :class="saveStatus">
-              <svg v-if="saveStatus === 'saving'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-              <svg v-else-if="saveStatus === 'saved'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+              <svg
+                v-if="saveStatus === 'saving'"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                class="spin"
+              >
+                <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+              </svg>
+              <svg
+                v-else-if="saveStatus === 'saved'"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
               {{ saveStatusText }}
             </span>
-            <button class="btn btn-ghost btn-sm" @click="saveDraft" :disabled="saving || !form.title && !form.content">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <button
+              class="btn btn-ghost btn-sm"
+              @click="saveDraft"
+              :disabled="saving || publishing || loadFailed || (!form.title && !form.content)"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
               保存草稿
             </button>
             <button class="btn btn-secondary btn-sm" @click="showPreview = !showPreview">
-              <svg v-if="!showPreview" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              <svg
+                v-if="!showPreview"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <svg
+                v-else
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+              </svg>
               {{ showPreview ? '编辑' : '预览' }}
             </button>
-            <button class="btn btn-primary btn-sm" @click="publishPost" :disabled="publishing || !form.title.trim() || !form.content.trim()">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            <button
+              class="btn btn-primary btn-sm"
+              @click="publishPost"
+              :disabled="
+                saving || publishing || loadFailed || !form.title.trim() || !form.content.trim()
+              "
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
               {{ publishing ? '发布中...' : '发布' }}
             </button>
           </div>
         </div>
         <div class="header-meta">
           <span class="meta-item">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M4 7V4h16v3" />
+              <path d="M9 20h6" />
+              <path d="M12 4v16" />
+            </svg>
             字数：{{ wordCount }}
           </span>
           <span class="meta-sep">·</span>
           <span class="meta-item">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
             预计阅读：{{ readingTime }}分钟
           </span>
           <span v-if="form.category" class="meta-item meta-category">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+              />
+            </svg>
             分类：{{ categoryLabel(form.category) }}
           </span>
           <span v-if="route.params.id && postInfo.createTime" class="meta-item meta-time">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            创建于 {{ formatTime(postInfo.createTime) }}
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+            创建于 {{ formatDate(postInfo.createTime) }}
           </span>
         </div>
       </div>
@@ -63,16 +196,51 @@
           <!-- 工具栏 -->
           <div class="toolbar" v-if="!showPreview">
             <div class="toolbar-group">
-              <button class="tool-btn" title="撤销 (Ctrl+Z)" @click="undoAction" :disabled="!canUndo">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+              <button
+                class="tool-btn"
+                title="撤销 (Ctrl+Z)"
+                @click="undoAction"
+                :disabled="!canUndo"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <polyline points="9 14 4 9 9 4" />
+                  <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                </svg>
               </button>
-              <button class="tool-btn" title="重做 (Ctrl+Y)" @click="redoAction" :disabled="!canRedo">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 0 4-4h12"/></svg>
+              <button
+                class="tool-btn"
+                title="重做 (Ctrl+Y)"
+                @click="redoAction"
+                :disabled="!canRedo"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <polyline points="15 14 20 9 15 4" />
+                  <path d="M4 20v-7a4 4 0 0 0 4-4h12" />
+                </svg>
               </button>
             </div>
             <span class="toolbar-divider"></span>
             <div class="toolbar-group">
-              <select class="font-size-select" title="字号" @change="insertHeading($event.target.value)" :value="currentHeading">
+              <select
+                class="font-size-select"
+                title="字号"
+                @change="insertHeading(($event.target as HTMLSelectElement).value)"
+                :value="currentHeading"
+              >
                 <option value="">正文</option>
                 <option value="1">标题1</option>
                 <option value="2">标题2</option>
@@ -83,67 +251,254 @@
             <span class="toolbar-divider"></span>
             <div class="toolbar-group">
               <button class="tool-btn" title="粗体 (Ctrl+B)" @click="insertMarkdown('**', '**')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                >
+                  <path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z" />
+                  <path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z" />
+                </svg>
               </button>
               <button class="tool-btn" title="斜体 (Ctrl+I)" @click="insertMarkdown('*', '*')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <line x1="19" y1="4" x2="10" y2="4" />
+                  <line x1="14" y1="20" x2="5" y2="20" />
+                  <line x1="15" y1="4" x2="9" y2="20" />
+                </svg>
               </button>
               <button class="tool-btn" title="删除线" @click="insertMarkdown('~~', '~~')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4H9a3 3 0 0 0-3 3v0a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v0a3 3 0 0 1-3 3H8"/><line x1="4" y1="12" x2="20" y2="12"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path
+                    d="M16 4H9a3 3 0 0 0-3 3v0a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v0a3 3 0 0 1-3 3H8"
+                  />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                </svg>
               </button>
               <button class="tool-btn" title="高亮" @click="insertMarkdown('<mark>', '</mark>')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
               </button>
             </div>
             <span class="toolbar-divider"></span>
             <div class="toolbar-group">
               <button class="tool-btn" title="行内代码" @click="insertCode">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <polyline points="16 18 22 12 16 6" />
+                  <polyline points="8 6 2 12 8 18" />
+                </svg>
               </button>
               <button class="tool-btn" title="代码块" @click="insertCodeBlock">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="14 8 18 12 14 16"/><polyline points="10 16 6 12 10 8"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <polyline points="14 8 18 12 14 16" />
+                  <polyline points="10 16 6 12 10 8" />
+                </svg>
               </button>
             </div>
             <span class="toolbar-divider"></span>
             <div class="toolbar-group">
               <button class="tool-btn" title="引用" @click="insertMarkdown('> ', '')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V21z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3z"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path
+                    d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V21z"
+                  />
+                  <path
+                    d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3z"
+                  />
+                </svg>
               </button>
             </div>
             <span class="toolbar-divider"></span>
             <div class="toolbar-group">
               <button class="tool-btn" title="无序列表" @click="insertMarkdown('- ', '')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="5" cy="6" r="1" fill="currentColor"/><circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="5" cy="18" r="1" fill="currentColor"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <line x1="9" y1="6" x2="20" y2="6" />
+                  <line x1="9" y1="12" x2="20" y2="12" />
+                  <line x1="9" y1="18" x2="20" y2="18" />
+                  <circle cx="5" cy="6" r="1" fill="currentColor" />
+                  <circle cx="5" cy="12" r="1" fill="currentColor" />
+                  <circle cx="5" cy="18" r="1" fill="currentColor" />
+                </svg>
               </button>
               <button class="tool-btn" title="有序列表" @click="insertMarkdown('1. ', '')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><text x="3" y="8" font-size="7" fill="currentColor" stroke="none">1</text><text x="3" y="14" font-size="7" fill="currentColor" stroke="none">2</text><text x="3" y="20" font-size="7" fill="currentColor" stroke="none">3</text></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <line x1="10" y1="6" x2="21" y2="6" />
+                  <line x1="10" y1="12" x2="21" y2="12" />
+                  <line x1="10" y1="18" x2="21" y2="18" />
+                  <text x="3" y="8" font-size="7" fill="currentColor" stroke="none">1</text>
+                  <text x="3" y="14" font-size="7" fill="currentColor" stroke="none">2</text>
+                  <text x="3" y="20" font-size="7" fill="currentColor" stroke="none">3</text>
+                </svg>
               </button>
               <button class="tool-btn" title="任务列表" @click="insertMarkdown('- [ ] ', '')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="M12 7h9"/><rect x="3" y="13" width="6" height="6" rx="1"/><path d="M12 15h9"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <rect x="3" y="5" width="6" height="6" rx="1" />
+                  <path d="M12 7h9" />
+                  <rect x="3" y="13" width="6" height="6" rx="1" />
+                  <path d="M12 15h9" />
+                </svg>
               </button>
             </div>
             <span class="toolbar-divider"></span>
             <div class="toolbar-group">
               <button class="tool-btn" title="链接" @click="insertLink">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
               </button>
-              <button class="tool-btn" title="上传图片" @click="$refs.imageInput.click()">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <button class="tool-btn" title="上传图片" @click="imageInput?.click()">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <polyline points="21 15 16 10 5 21" />
+                </svg>
               </button>
-              <button class="tool-btn" title="表格" @click="insertMarkdown('\n| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |\n', '')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+              <button
+                class="tool-btn"
+                title="表格"
+                @click="
+                  insertMarkdown(
+                    '\n| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |\n',
+                    ''
+                  )
+                "
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <line x1="3" y1="9" x2="21" y2="9" />
+                  <line x1="3" y1="15" x2="21" y2="15" />
+                  <line x1="9" y1="3" x2="9" y2="21" />
+                  <line x1="15" y1="3" x2="15" y2="21" />
+                </svg>
               </button>
             </div>
             <span class="toolbar-divider"></span>
             <div class="toolbar-group">
               <button class="tool-btn" title="分割线" @click="insertMarkdown('\n---\n', '')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="12" x2="22" y2="12"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <line x1="2" y1="12" x2="22" y2="12" />
+                </svg>
               </button>
               <button class="tool-btn" title="清除格式" @click="clearFormat">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 14l2-2m0 0l2-2m0 0l-2-2m0 0l-2-2"/><path d="M7 10l-2 2m0 0l-2 2m0 0l2 2m0 0l2 2"/><path d="M12 2v20"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path d="M17 14l2-2m0 0l2-2m0 0l-2-2m0 0l-2-2" />
+                  <path d="M7 10l-2 2m0 0l-2 2m0 0l2 2m0 0l2 2" />
+                  <path d="M12 2v20" />
+                </svg>
               </button>
             </div>
-            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" ref="imageInput" hidden @change="uploadContentImage" />
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              ref="imageInput"
+              hidden
+              @change="uploadContentImage"
+            />
             <div v-if="uploadingImage" class="upload-progress">
               <div class="upload-progress-bar" :style="{ width: uploadProgress + '%' }"></div>
               <span class="upload-progress-text">上传中... {{ uploadProgress }}%</span>
@@ -152,25 +507,35 @@
 
           <!-- 编辑器/预览区 -->
           <div class="editor-content">
-            <textarea 
-              v-if="!showPreview" 
-              v-model="form.content" 
-              class="content-input" 
-              placeholder="请输入文章内容（支持Markdown语法）..." 
-              @keydown.tab.prevent="insertTab" 
-              @keydown.ctrl.z.prevent="undoAction" 
-              @keydown.ctrl.y.prevent="redoAction" 
-              @keydown.ctrl.b.prevent="insertMarkdown('**', '**')" 
-              @keydown.ctrl.i.prevent="insertMarkdown('*', '*')" 
-              @keydown.ctrl.u.prevent="insertMarkdown('<u>', '</u>')" 
-              @keydown.shift.space.prevent="insertMarkdown('<mark>', '</mark>')" 
-              ref="contentTextarea" 
-              maxlength="50000"
+            <textarea
+              v-if="!showPreview"
+              v-model="form.content"
+              class="content-input"
+              placeholder="请输入文章内容（支持Markdown语法）..."
+              @keydown.tab.prevent="insertTab"
+              @keydown.ctrl.z.prevent="undoAction"
+              @keydown.ctrl.y.prevent="redoAction"
+              @keydown.ctrl.b.prevent="insertMarkdown('**', '**')"
+              @keydown.ctrl.i.prevent="insertMarkdown('*', '*')"
+              @keydown.ctrl.u.prevent="insertMarkdown('<u>', '</u>')"
+              @keydown.shift.space.prevent="insertMarkdown('<mark>', '</mark>')"
+              ref="contentTextarea"
+              maxlength="300000"
             ></textarea>
             <div v-else class="editor-preview">
               <div v-if="form.content" class="markdown-body" v-html="renderedContent"></div>
               <div v-else class="empty-preview">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <svg
+                  width="48"
+                  height="48"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                >
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                </svg>
                 <span>暂无内容可预览</span>
               </div>
             </div>
@@ -183,12 +548,28 @@
         <!-- 文章信息 -->
         <div class="sidebar-section glass">
           <h3 class="sidebar-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+            </svg>
             文章信息
           </h3>
           <div class="form-group">
             <label class="form-label">摘要</label>
-            <textarea v-model="form.summary" class="summary-input form-input" placeholder="文章摘要（选填，用于列表展示）" maxlength="500" rows="3"></textarea>
+            <textarea
+              v-model="form.summary"
+              class="summary-input form-input"
+              placeholder="文章摘要（选填，用于列表展示）"
+              maxlength="500"
+              rows="3"
+            ></textarea>
             <span class="char-hint">{{ form.summary.length }}/500</span>
           </div>
         </div>
@@ -196,19 +577,57 @@
         <!-- 封面图 -->
         <div class="sidebar-section glass">
           <h3 class="sidebar-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+              <circle cx="8.5" cy="8.5" r="1.5" />
+              <polyline points="21 15 16 10 5 21" />
+            </svg>
             封面图
           </h3>
           <div class="cover-upload">
-            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="handleCoverUpload" ref="coverInput" hidden />
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              @change="handleCoverUpload"
+              ref="coverInput"
+              hidden
+            />
             <div v-if="form.coverImage" class="cover-preview">
               <img :src="form.coverImage" alt="封面图" />
               <button class="remove-cover" @click="removeCover">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
               </button>
             </div>
-            <button v-else class="upload-btn" @click="$refs.coverInput.click()">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <button v-else class="upload-btn" @click="coverInput?.click()">
+              <svg
+                width="32"
+                height="32"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
               <span>点击上传封面图</span>
               <span class="upload-hint">支持 JPG、PNG、GIF、WebP</span>
             </button>
@@ -218,7 +637,18 @@
         <!-- 分类 -->
         <div class="sidebar-section glass">
           <h3 class="sidebar-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+              />
+            </svg>
             分类
           </h3>
           <select v-model="form.category" class="form-input">
@@ -233,7 +663,19 @@
         <!-- 标签 -->
         <div class="sidebar-section glass">
           <h3 class="sidebar-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"
+              />
+              <line x1="7" y1="7" x2="7.01" y2="7" />
+            </svg>
             标签
           </h3>
           <div class="tag-input-container">
@@ -241,42 +683,77 @@
               <span v-for="tag in selectedTags" :key="tag.id || tag.name" class="tag-badge">
                 {{ tag.name }}
                 <button class="remove-tag" @click="removeTag(tag)">
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="3"
+                  >
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
                 </button>
               </span>
             </div>
-            <input v-model="tagInput" type="text" class="tag-input" placeholder="输入标签搜索..." @keyup.enter="addTag" @input="filterTags" maxlength="50" />
+            <input
+              v-model="tagInput"
+              type="text"
+              class="tag-input"
+              placeholder="输入标签搜索..."
+              @keyup.enter="addTag"
+              @input="filterTags"
+              maxlength="50"
+            />
           </div>
           <div v-if="filteredTags.length" class="suggested-tags">
-            <button v-for="tag in filteredTags" :key="tag.id" class="suggested-tag" @click="addSuggestedTag(tag)">
+            <button
+              v-for="tag in filteredTags"
+              :key="tag.id"
+              class="suggested-tag"
+              @click="addSuggestedTag(tag)"
+            >
               {{ tag.name }}
             </button>
           </div>
-          <div v-if="tagInput.trim() && !allTags.find(t => t.name === tagInput.trim())" class="no-tags">
-            <button class="btn btn-text btn-xs" @click="createTagAndAdd">创建「{{ tagInput }}」标签</button>
+          <div
+            v-if="tagInput.trim() && !allTags.find((t) => t.name === tagInput.trim())"
+            class="no-tags"
+          >
+            <button class="btn btn-text btn-xs" @click="createTagAndAdd">
+              创建「{{ tagInput }}」标签
+            </button>
           </div>
         </div>
       </div>
     </div>
   </div>
+  <ConfirmDialog />
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { postApi } from '../../api/post'
 import { tagApi } from '../../api/tag'
 import { mediaApi } from '../../api/media'
-import { useUserStore } from '../../stores/user'
 import { useLogger } from '../../utils/logger'
 import { toast } from '../../utils/toast'
+import { useConfirm } from '../../composables/useConfirm'
+import { formatDate } from '../../utils'
+import type { SaveDraftInput, Tag } from '../../types'
 
 const route = useRoute()
+const routePostId = Array.isArray(route.params.id) ? route.params.id[0] : route.params.id
+const routeDraftId =
+  typeof route.query.draft === 'string' ? route.query.draft.trim() || undefined : undefined
+const editedPostId = ref(routePostId ? Number(routePostId) : undefined)
 const router = useRouter()
-const userStore = useUserStore()
 const logger = useLogger('PostEdit')
+const { confirm, ConfirmDialog } = useConfirm()
 
 const form = reactive({ title: '', content: '', summary: '', category: '', coverImage: '' })
 const postInfo = reactive({ createTime: '', viewCount: 0, likeCount: 0 })
@@ -284,22 +761,53 @@ const showPreview = ref(false)
 const saving = ref(false)
 const publishing = ref(false)
 const tagInput = ref('')
-const selectedTags = ref([])
-const allTags = ref([])
-const filteredTags = ref([])
-const currentDraftId = ref(null)
-const contentTextarea = ref(null)
-const coverInput = ref(null)
+type EditorTag = Pick<Tag, 'name'> & Partial<Pick<Tag, 'id' | 'color'>>
+const selectedTags = ref<EditorTag[]>([])
+const allTags = ref<Tag[]>([])
+const filteredTags = ref<Tag[]>([])
+const currentDraftId = ref<number | null>(null)
+const contentTextarea = ref<HTMLTextAreaElement | null>(null)
+const imageInput = ref<HTMLInputElement | null>(null)
+const coverInput = ref<HTMLInputElement | null>(null)
 const saveStatus = ref('')
 const uploadingImage = ref(false)
 const uploadProgress = ref(0)
-const isLoading = ref(false)
-const dirty = ref(false)
+const isLoading = ref(true)
+const loadFailed = ref(false)
+const ready = ref(false)
+const savedSnapshot = ref('')
+let active = true
+let confirmationOpen = false
+let statusTimer: ReturnType<typeof setTimeout> | undefined
+
+function snapshot(): SaveDraftInput {
+  return {
+    ...form,
+    tagIds: selectedTags.value.flatMap(({ id }) => (id ? [id] : [])),
+    tagNames: selectedTags.value.map(({ name }) => name)
+  }
+}
+
+const dirty = computed(() => ready.value && JSON.stringify(snapshot()) !== savedSnapshot.value)
+
+function markSaved(sent: SaveDraftInput) {
+  savedSnapshot.value = JSON.stringify(sent)
+  clearTimeout(statusTimer)
+  saveStatus.value = dirty.value ? '' : 'saved'
+  if (saveStatus.value) {
+    statusTimer = setTimeout(() => {
+      if (saveStatus.value === 'saved') saveStatus.value = ''
+    }, 3000)
+  }
+}
 
 const renderedContent = computed(() => {
   if (!form.content) return ''
   try {
-    return DOMPurify.sanitize(marked(form.content))
+    return DOMPurify.sanitize(marked.parse(form.content) as string, {
+      FORBID_TAGS: ['style', 'script', 'iframe', 'form', 'input', 'button', 'textarea', 'select'],
+      FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover']
+    })
   } catch {
     return DOMPurify.sanitize(form.content)
   }
@@ -318,31 +826,38 @@ const readingTime = computed(() => {
 
 const saveStatusText = computed(() => {
   switch (saveStatus.value) {
-    case 'saving': return '保存中...'
-    case 'saved': return '已保存'
-    default: return ''
+    case 'saving':
+      return '保存中...'
+    case 'saved':
+      return '已保存'
+    default:
+      return ''
   }
 })
 
-function categoryLabel(category) {
-  const labels = { tech: '技术', life: '生活', study: '学习', other: '其他' }
+function categoryLabel(category: string) {
+  const labels: Record<string, string> = {
+    tech: '技术',
+    life: '生活',
+    study: '学习',
+    other: '其他'
+  }
   return labels[category] || category
 }
 
-function formatTime(t) {
-  if (!t) return ''
-  try { return new Date(t).toLocaleString('zh-CN') } catch { return t }
-}
-
-function insertMarkdown(before, after) {
+function insertMarkdown(before: string, after: string) {
   const ta = contentTextarea.value
   if (!ta) return
-  const start = ta.selectionStart, end = ta.selectionEnd
+  const start = ta.selectionStart,
+    end = ta.selectionEnd
   const text = form.content
   const selected = text.substring(start, end)
   saveHistory()
   form.content = text.substring(0, start) + before + selected + after + text.substring(end)
-  nextTick(() => { ta.focus(); ta.setSelectionRange(start + before.length, start + before.length + selected.length) })
+  nextTick(() => {
+    ta.focus()
+    ta.setSelectionRange(start + before.length, start + before.length + selected.length)
+  })
 }
 
 function insertCode() {
@@ -353,31 +868,21 @@ function insertCodeBlock() {
   insertMarkdown('```\n', '\n```')
 }
 
-function insertAlignLeft() {
-  insertMarkdown('<div style="text-align:left">', '</div>')
-}
-
-function insertAlignCenter() {
-  insertMarkdown('<div style="text-align:center">', '</div>')
-}
-
-function insertAlignRight() {
-  insertMarkdown('<div style="text-align:right">', '</div>')
-}
-
 function insertLink() {
   const ta = contentTextarea.value
   if (!ta) return
-  const start = ta.selectionStart, end = ta.selectionEnd
+  const start = ta.selectionStart,
+    end = ta.selectionEnd
   const selected = form.content.substring(start, end) || '链接文字'
   const linkText = `[${selected}](url)`
   saveHistory()
   form.content = form.content.substring(0, start) + linkText + form.content.substring(end)
 }
 
-function insertTab(e) {
-  const ta = e.target
-  const start = ta.selectionStart, end = ta.selectionEnd
+function insertTab(e: KeyboardEvent) {
+  const ta = e.target as HTMLTextAreaElement
+  const start = ta.selectionStart,
+    end = ta.selectionEnd
   saveHistory()
   form.content = form.content.substring(0, start) + '  ' + form.content.substring(end)
   nextTick(() => ta.setSelectionRange(start + 2, start + 2))
@@ -404,29 +909,32 @@ function saveHistory() {
   }
 }
 
-let historyTimer = null
-watch(() => form.content, () => {
-  clearTimeout(historyTimer)
-  historyTimer = setTimeout(() => saveHistory(), 2000)
-})
+let historyTimer: ReturnType<typeof setTimeout> | undefined = undefined
+watch(
+  () => form.content,
+  () => {
+    clearTimeout(historyTimer)
+    historyTimer = setTimeout(() => saveHistory(), 2000)
+  }
+)
 
 function undoAction() {
   if (canUndo.value) {
     historyIndex.value--
-    form.content = history.value[historyIndex.value]
+    form.content = history.value[historyIndex.value] ?? ''
   }
 }
 
 function redoAction() {
   if (canRedo.value) {
     historyIndex.value++
-    form.content = history.value[historyIndex.value]
+    form.content = history.value[historyIndex.value] ?? ''
   }
 }
 
-function insertHeading(level) {
+function insertHeading(level: string) {
   if (!level) return
-  const prefix = '#'.repeat(parseInt(level) + 1) + ' '
+  const prefix = '#'.repeat(parseInt(level)) + ' '
   const ta = contentTextarea.value
   if (!ta) return
   const start = ta.selectionStart
@@ -439,7 +947,8 @@ function insertHeading(level) {
 function clearFormat() {
   const ta = contentTextarea.value
   if (!ta) return
-  const start = ta.selectionStart, end = ta.selectionEnd
+  const start = ta.selectionStart,
+    end = ta.selectionEnd
   if (start === end) return
   const selected = form.content.substring(start, end)
   let cleaned = selected
@@ -453,27 +962,29 @@ function clearFormat() {
   form.content = form.content.substring(0, start) + cleaned + form.content.substring(end)
 }
 
-async function uploadContentImage(e) {
-  const file = e.target.files?.[0]
+async function uploadContentImage(e: Event) {
+  const target = e.target as HTMLInputElement
+  const file = target.files?.[0]
   if (!file) return
   uploadingImage.value = true
   try {
     const res = await mediaApi.uploadFile(file, 'article')
-    const url = res.data?.fileUrl || res.data?.url
+    const url = res.data?.url || res.data?.fileName
     if (url) {
       const ta = contentTextarea.value
       const start = ta?.selectionStart ?? form.content.length
       const md = `\n![图片](${url})\n`
       saveHistory()
-      form.content = form.content.substring(0, start) + md + form.content.substring(ta?.selectionEnd ?? start)
+      form.content =
+        form.content.substring(0, start) + md + form.content.substring(ta?.selectionEnd ?? start)
     }
     toast.success('图片已插入')
-  } catch (err) {
+  } catch (err: any) {
     logger.error('upload content image error', { error: err.message })
     toast.error(err.response?.data?.message || '图片上传失败')
   } finally {
     uploadingImage.value = false
-    e.target.value = ''
+    target.value = ''
   }
 }
 
@@ -483,47 +994,52 @@ const fetchTags = async () => {
   try {
     const response = await tagApi.getTagList()
     allTags.value = response.data || []
-  } catch (error) {
-    logger.error('Failed to fetch tags', { error: error.message })
+  } catch (err: any) {
+    logger.error('Failed to fetch tags', { error: err.message })
   }
-}
-
-const fetchTopics = async () => {
-  // 话题功能已移除，保留空函数以避免其他地方调用报错
 }
 
 function filterTags() {
   const input = tagInput.value.trim().toLowerCase()
-  if (!input) { filteredTags.value = []; return }
-  filteredTags.value = allTags.value.filter(t => t.name.toLowerCase().includes(input) && !selectedTags.value.find(s => s.id === t.id)).slice(0, 8)
+  if (!input) {
+    filteredTags.value = []
+    return
+  }
+  filteredTags.value = allTags.value
+    .filter(
+      (t) => t.name.toLowerCase().includes(input) && !selectedTags.value.find((s) => s.id === t.id)
+    )
+    .slice(0, 8)
 }
 
 function addTag() {
   const name = tagInput.value.trim()
   if (!name) return
-  const existing = allTags.value.find(t => t.name === name)
+  const existing = allTags.value.find((t) => t.name === name)
   if (existing) {
-    if (!selectedTags.value.find(s => s.id === existing.id)) selectedTags.value.push(existing)
+    if (!selectedTags.value.find((s) => s.id === existing.id)) selectedTags.value.push(existing)
   } else {
-    if (!selectedTags.value.find(s => s.name === name)) selectedTags.value.push({ name })
+    if (!selectedTags.value.find((s) => s.name === name)) selectedTags.value.push({ name })
   }
   tagInput.value = ''
   filteredTags.value = []
 }
 
-function addSuggestedTag(tag) {
-  if (!selectedTags.value.find(s => s.id === tag.id)) selectedTags.value.push(tag)
+function addSuggestedTag(tag: Tag) {
+  if (!selectedTags.value.find((s) => s.id === tag.id)) selectedTags.value.push(tag)
   tagInput.value = ''
   filteredTags.value = []
 }
 
-function removeTag(tag) {
-  selectedTags.value = selectedTags.value.filter(s => tag.id ? s.id !== tag.id : s.name !== tag.name)
+function removeTag(tag: EditorTag) {
+  selectedTags.value = selectedTags.value.filter((s) =>
+    tag.id ? s.id !== tag.id : s.name !== tag.name
+  )
 }
 
 async function createTagAndAdd() {
   const name = tagInput.value.trim()
-  if (!name || selectedTags.value.find(s => s.name === name)) return
+  if (!name || selectedTags.value.find((s) => s.name === name)) return
   try {
     const res = await tagApi.createTag({ name })
     const newTag = res.data
@@ -533,7 +1049,7 @@ async function createTagAndAdd() {
     await fetchTags()
     tagInput.value = ''
     toast.success('标签已创建')
-  } catch (err) {
+  } catch (err: any) {
     logger.error('create tag error', { error: err.message })
     toast.error(err.response?.data?.message || '创建标签失败')
   }
@@ -541,185 +1057,202 @@ async function createTagAndAdd() {
 
 // ========== 封面图 ==========
 
-async function handleCoverUpload(e) {
-  const file = e.target.files?.[0]
+async function handleCoverUpload(e: Event) {
+  const target = e.target as HTMLInputElement
+  const file = target.files?.[0]
   if (!file) return
   try {
-    const res = await mediaApi.uploadFile(file)
-    form.coverImage = res.data?.fileUrl || res.data?.url || ''
+    const res = await mediaApi.uploadFile(file, 'cover')
+    form.coverImage = (res.data as any)?.fileUrl || (res.data as any)?.url || ''
     toast.success('封面图上传成功')
-  } catch (err) {
+  } catch (err: any) {
     logger.error('cover upload error', { error: err.message })
     toast.error(err.response?.data?.message || '上传封面图失败')
   }
   if (coverInput.value) coverInput.value.value = ''
 }
 
-function removeCover() { form.coverImage = '' }
+function removeCover() {
+  form.coverImage = ''
+}
 
 // ========== 文章数据 ==========
 
-const fetchPost = async () => {
-  if (!route.params.id) return
-  try {
-    const res = await postApi.getPostById(route.params.id)
-    const post = res.data
-    form.title = post.title || ''
-    form.content = post.content || ''
-    form.summary = post.summary || ''
-    form.category = post.category || ''
-    form.coverImage = post.coverImage || ''
-    selectedTags.value = post.tags || []
-    postInfo.createTime = post.createTime
-    postInfo.viewCount = post.viewCount || 0
-    postInfo.likeCount = post.likeCount || 0
-  } catch (err) {
-    logger.error('fetch post error', { error: err.message })
-    toast.error(err.response?.data?.message || '加载文章失败')
-  }
+function setFields(data: {
+  title?: string
+  content?: string
+  summary?: string
+  category?: string
+  coverImage?: string
+}) {
+  form.title = data.title ?? ''
+  form.content = data.content ?? ''
+  form.summary = data.summary ?? ''
+  form.category = data.category ?? ''
+  form.coverImage = data.coverImage ?? ''
 }
 
-const fetchDraft = async () => {
+async function loadEditor() {
   try {
-    const res = await postApi.getLatestDraft()
-    if (res.data) {
-      currentDraftId.value = res.data?.draftId || null
-      form.title = res.data.title || ''
-      form.content = res.data.content || ''
-      form.summary = res.data.summary || ''
-      form.category = res.data.category || ''
-      selectedTags.value = res.data.tags || []
-      form.coverImage = res.data.coverImage || ''
+    await fetchTags()
+    if (!active) return
+    if (routePostId) {
+      const { data } = await postApi.getPostById(routePostId)
+      if (!active) return
+      setFields(data)
+      selectedTags.value = data.tags ?? []
+      postInfo.createTime = data.createTime ?? ''
+      postInfo.viewCount = data.viewCount ?? 0
+      postInfo.likeCount = data.likeCount ?? 0
+    } else if (routeDraftId) {
+      const { data } = await postApi.getDraft(routeDraftId)
+      if (!active) return
+      if (!data) throw new Error('找不到草稿')
+      currentDraftId.value = Number(routeDraftId)
+      editedPostId.value = data.postId ?? editedPostId.value
+      setFields(data)
+      const byName = new Map<string, EditorTag>((data.tags ?? []).map((tag) => [tag.name, tag]))
+      const allById = new Map(allTags.value.map((tag) => [tag.id, tag]))
+      for (const id of data.tagIds ?? []) {
+        const tag = allById.get(id)
+        if (tag) byName.set(tag.name, tag)
+      }
+      for (const name of data.tagNames ?? []) {
+        if (!byName.has(name)) byName.set(name, { name })
+      }
+      selectedTags.value = [...byName.values()]
     }
-  } catch (err) {
-    logger.error('fetch draft error', { error: err.message })
-    toast.error(err.response?.data?.message || '加载草稿失败')
+    savedSnapshot.value = JSON.stringify(snapshot())
+    history.value = [form.content]
+    historyIndex.value = 0
+    ready.value = true
+  } catch (error) {
+    if (!active) return
+    loadFailed.value = true
+    logger.error('load editor error', { error })
+    toast.error('无法加载文章或草稿，请刷新后重试')
+  } finally {
+    if (active) isLoading.value = false
   }
 }
 
-const fetchDraftById = async (draftId) => {
-  try {
-    const res = await postApi.getDraft(draftId)
-    if (res.data) {
-      currentDraftId.value = draftId
-      form.title = res.data.title || ''
-      form.content = res.data.content || ''
-      form.summary = res.data.summary || ''
-      form.category = res.data.category || ''
-      selectedTags.value = res.data.tags || []
-      form.coverImage = res.data.coverImage || ''
-    }
-  } catch (err) {
-    logger.error('fetch draft by id error', { error: err.message })
-    toast.error(err.response?.data?.message || '加载草稿失败')
+async function persistDraft(automatic: boolean) {
+  if (!ready.value || saving.value || publishing.value || confirmationOpen) return
+  const sent = snapshot()
+  if (!sent.title && !sent.content) {
+    if (!automatic) toast.warning('请输入标题或内容')
+    return
   }
-}
-
-// ========== 保存与发布 ==========
-
-const saveDraft = async () => {
-  if (!form.title && !form.content) { toast.warning('请输入标题或内容'); return }
   saving.value = true
+  clearTimeout(statusTimer)
   saveStatus.value = 'saving'
   try {
-    const data = { title: form.title, content: form.content, summary: form.summary, category: form.category, coverImage: form.coverImage, tagIds: selectedTags.value.filter(t => t.id).map(t => t.id), tagNames: selectedTags.value.map(t => t.name), draftId: currentDraftId.value || undefined }
-    if (route.params.id) data.postId = Number(route.params.id)
-    const res = await postApi.saveDraft(data)
-    currentDraftId.value = res.data || currentDraftId.value
-    saveStatus.value = 'saved'
-    setTimeout(() => { if (saveStatus.value === 'saved') saveStatus.value = '' }, 3000)
-  } catch (err) {
-    logger.error('save draft error', { error: err.message })
+    const result = await postApi.saveDraft({
+      ...sent,
+      draftId: currentDraftId.value ?? undefined,
+      postId: editedPostId.value
+    })
+    if (!active) return
+    currentDraftId.value = result.data ?? currentDraftId.value
+    markSaved(sent)
+  } catch (error) {
+    if (!active) return
+    logger.error('save draft error', { error })
     saveStatus.value = ''
-    toast.error(err.response?.data?.message || '保存草稿失败')
-  } finally { saving.value = false }
+    if (!automatic) toast.error('保存草稿失败')
+  } finally {
+    if (active) saving.value = false
+  }
 }
 
-const publishPost = async () => {
-  if (!form.title.trim()) { toast.warning('请输入文章标题'); return }
-  if (!form.content.trim()) { toast.warning('请输入文章内容'); return }
-  if (!form.category) { toast.warning('请选择文章分类'); return }
-  if (form.content.length > 50000) { toast.warning('文章内容不能超过50000字符'); return }
+const saveDraft = () => persistDraft(false)
 
-  publishing.value = true
+async function publishPost() {
+  if (!ready.value || saving.value || publishing.value || confirmationOpen) return
+  if (!form.title.trim()) {
+    toast.warning('请输入文章标题')
+    return
+  }
+  if (!form.content.trim()) {
+    toast.warning('请输入文章内容')
+    return
+  }
+  if (!form.category) {
+    toast.warning('请选择文章分类')
+    return
+  }
+  if (form.content.length > 300000) {
+    toast.warning('文章内容不能超过30万字符')
+    return
+  }
+  confirmationOpen = true
   try {
-    const postData = { title: form.title, content: form.content, summary: form.summary, category: form.category, coverImage: form.coverImage, tagIds: selectedTags.value.filter(t => t.id).map(t => t.id), tagNames: selectedTags.value.map(t => t.name) }
-
-    if (route.params.id) {
-      await postApi.updatePost(route.params.id, postData)
-      toast.success('文章更新成功')
+    const ok = await confirm('确定要发布此文章吗？')
+    if (!ok || !active) return
+    publishing.value = true
+    const sent = snapshot()
+    if (editedPostId.value) {
+      await postApi.updatePost(editedPostId.value, sent)
     } else {
-      await postApi.createPost(postData)
-      toast.success('文章发布成功')
+      await postApi.createPost(sent)
     }
-
-    if (currentDraftId.value) {
-      try { await postApi.deleteDraft(currentDraftId.value) } catch { /* ignore */ }
+    if (!active) return
+    markSaved(sent)
+    const draftId = currentDraftId.value
+    if (draftId) {
+      try {
+        await postApi.deleteDraft(draftId)
+      } catch {
+        /* Draft remains recoverable. */
+      }
     }
-    router.push('/')
-  } catch (err) {
-    logger.error('publish error', { error: err.message })
-    toast.error(err.response?.data?.message || '发布失败')
-  } finally { publishing.value = false }
+    if (!active) return
+    toast.success(editedPostId.value ? '文章更新成功' : '文章发布成功')
+    publishing.value = false
+    await router.push('/')
+  } catch (error) {
+    if (active) {
+      logger.error('publish error', { error })
+      toast.error('发布失败')
+    }
+  } finally {
+    confirmationOpen = false
+    if (active) publishing.value = false
+  }
 }
 
-const autoSave = async () => {
-  if (!dirty.value) return
-  if (!form.title && !form.content) return
-  saveStatus.value = 'saving'
-  try {
-    const data = { title: form.title, content: form.content, summary: form.summary, category: form.category, coverImage: form.coverImage, tagIds: selectedTags.value.filter(t => t.id).map(t => t.id), tagNames: selectedTags.value.map(t => t.name), draftId: currentDraftId.value || undefined }
-    if (route.params.id) data.postId = Number(route.params.id)
-    const res = await postApi.saveDraft(data)
-    currentDraftId.value = res.data || currentDraftId.value
-    dirty.value = false
-    saveStatus.value = 'saved'
-    setTimeout(() => { if (saveStatus.value === 'saved') saveStatus.value = '' }, 3000)
-  } catch { dirty.value = true; saveStatus.value = '' }
-}
-
-function handleBeforeUnload(e) {
+function handleBeforeUnload(e: BeforeUnloadEvent) {
   if (dirty.value) {
     e.preventDefault()
     e.returnValue = ''
   }
 }
 
-let autoSaveTimer = null
+let autoSaveTimer: ReturnType<typeof setInterval> | undefined = undefined
 
 onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)
-  isLoading.value = true
-  await fetchTags()
-  if (route.params.id) {
-    await fetchPost()
-  } else if (route.query.draft) {
-    await fetchDraftById(route.query.draft)
-  } else {
-    await fetchDraft()
-  }
-  isLoading.value = false
-  history.value = [form.content]
-  historyIndex.value = 0
-  dirty.value = false
-
+  await loadEditor()
+  if (!active || !ready.value) return
   autoSaveTimer = setInterval(() => {
-    if (dirty.value) autoSave()
+    if (dirty.value) void persistDraft(true)
   }, 30000)
 })
 
 onUnmounted(() => {
+  active = false
   window.removeEventListener('beforeunload', handleBeforeUnload)
-  if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null }
-  if (historyTimer) { clearTimeout(historyTimer); historyTimer = null }
+  clearInterval(autoSaveTimer)
+  clearTimeout(historyTimer)
+  clearTimeout(statusTimer)
 })
 
-onBeforeRouteLeave((to, from) => {
-  if (dirty.value) {
-    const answer = window.confirm('有未保存的更改，确定要离开吗？')
-    if (!answer) return false
-  }
-})
+function mayLeave() {
+  if (publishing.value) return false
+  return !dirty.value || window.confirm('有未保存的更改，确定要离开吗？')
+}
+onBeforeRouteLeave(mayLeave)
+onBeforeRouteUpdate((to, from) => to.query.draft === from.query.draft || mayLeave())
 </script>
 
 <style scoped>
@@ -784,7 +1317,9 @@ onBeforeRouteLeave((to, from) => {
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* 编辑容器 */
@@ -816,7 +1351,7 @@ onBeforeRouteLeave((to, from) => {
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
 }
 
 .header-top {
@@ -894,7 +1429,8 @@ onBeforeRouteLeave((to, from) => {
   opacity: 0.5;
 }
 
-.meta-category, .meta-time {
+.meta-category,
+.meta-time {
   color: var(--text-secondary);
 }
 
@@ -922,7 +1458,7 @@ onBeforeRouteLeave((to, from) => {
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
   pointer-events: none;
   z-index: 1;
 }
@@ -1026,7 +1562,7 @@ onBeforeRouteLeave((to, from) => {
   justify-content: center;
   font-size: 0.625rem;
   color: var(--text-inverse);
-  text-shadow: 0 1px 2px rgba(0,0,0,0.3);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* 编辑器内容区 */
@@ -1098,7 +1634,7 @@ onBeforeRouteLeave((to, from) => {
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
   pointer-events: none;
 }
 
@@ -1220,7 +1756,7 @@ onBeforeRouteLeave((to, from) => {
 }
 
 .remove-cover:hover {
-  background: var(--error-hover, #DC2626);
+  background: var(--error-hover, #dc2626);
   transform: scale(1.1);
 }
 
@@ -1375,24 +1911,24 @@ onBeforeRouteLeave((to, from) => {
   .edit-container {
     grid-template-columns: 1fr;
   }
-  
+
   .editor-sidebar {
     grid-column: 1;
   }
-  
+
   .header-top {
     flex-direction: column;
     align-items: stretch;
   }
-  
+
   .header-actions {
     justify-content: flex-end;
   }
-  
+
   .post-edit-page {
     padding: var(--spacing-md);
   }
-  
+
   .title-input {
     font-size: 1.375rem;
   }
@@ -1414,7 +1950,7 @@ onBeforeRouteLeave((to, from) => {
     flex-wrap: nowrap;
     -webkit-overflow-scrolling: touch;
   }
-  
+
   .editor-header {
     padding: var(--spacing-md);
   }
@@ -1425,7 +1961,7 @@ onBeforeRouteLeave((to, from) => {
     flex-wrap: wrap;
     gap: var(--spacing-xs);
   }
-  
+
   .save-status {
     width: 100%;
     text-align: left;

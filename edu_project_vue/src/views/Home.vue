@@ -1,362 +1,238 @@
-<script setup>
-import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { postApi } from '@/api/post'
-import { trendingApi } from '@/api/trending'
-import { statsApi } from '@/api/admin'
-import { likeApi } from '@/api/like'
-import { collectApi } from '@/api/collect'
-import { useUserStore } from '@/stores/user'
-import ImagePreview from '../components/common/ImagePreview.vue'
-import { formatNumber } from '@/utils'
-import { useLogger } from '@/utils/logger'
-import { toast } from '@/utils/toast'
-
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import WallStream from '@/components/home/WallStream.vue'
+import WallReading from '@/components/home/WallReading.vue'
+import { filters, useCampusFeed } from '@/composables/useCampusFeed'
 import HomeFilters from '@/components/home/HomeFilters.vue'
+import CampusDiscovery from '@/components/home/CampusDiscovery.vue'
 import PostCardList from '@/components/home/PostCardList.vue'
-import HomeSidebar from '@/components/home/HomeSidebar.vue'
 
 const route = useRoute()
-const router = useRouter()
-const userStore = useUserStore()
-const logger = useLogger('Home')
-
-const posts = ref([])
-const hotPosts = ref([])
-const hotTags = ref([])
-const stats = ref({})
-const loading = ref(true)
-const error = ref(false)
-const errorMessage = ref('')
-const currentPage = ref(1)
-const totalPages = ref(1)
-const pageSize = 10
-const currentFilter = ref('latest')
-const likedPosts = ref(new Set())
-const collectedPosts = ref(new Set())
-const sidebarLoaded = ref(false)
-const sidebarLoading = ref(true)
-const previewShow = ref(false)
-const previewImages = ref([])
-const previewIndex = ref(0)
-
-const filters = [
-  { label: '最新', value: 'latest' },
-  { label: '最热', value: 'hot' },
-  { label: '精华', value: 'essence' }
-]
-
-const displayedPages = computed(() => {
-  const pages = []
-  const start = Math.max(1, currentPage.value - 2)
-  const end = Math.min(totalPages.value, start + 4)
-  for (let i = start; i <= end; i++) pages.push(i)
-  return pages
-})
-
-const fetchPosts = async () => {
-  loading.value = true
-  error.value = false
-  errorMessage.value = ''
-  try {
-    const response = await postApi.getPostList({
-      pageNum: currentPage.value,
-      pageSize,
-      sort: currentFilter.value
-    })
-    const pageData = response.data || {}
-    posts.value = pageData.records || []
-    totalPages.value = pageData.pages || 1
-    if (userStore.isLoggedIn) {
-      checkUserInteractionStatus()
-    }
-  } catch (err) {
-    logger.error('Failed to fetch posts', { error: err.message })
-    error.value = true
-    errorMessage.value = err.response?.data?.message || err.message || '加载文章失败'
-    toast.error(err.response?.data?.message || '加载文章列表失败')
-  } finally {
-    loading.value = false
-  }
-}
-
-const checkUserInteractionStatus = async () => {
-  if (!userStore.isLoggedIn) return
-  const postIds = posts.value.map(p => p.id)
-  if (postIds.length === 0) return
-  try {
-    const results = await Promise.allSettled([
-      likeApi.checkLikeStatusBatch(postIds),
-      collectApi.checkCollectStatusBatch(postIds)
-    ])
-    if (results[0].status === 'fulfilled') {
-      const likedList = results[0].value?.data || []
-      likedPosts.value = new Set(postIds.filter((_, i) => likedList[i] === true))
-    } else {
-      logger.error('Failed to check like status batch', { error: results[0].reason?.message })
-    }
-    if (results[1].status === 'fulfilled') {
-      const collectedList = results[1].value?.data || []
-      collectedPosts.value = new Set(postIds.filter((_, i) => collectedList[i] === true))
-    } else {
-      logger.error('Failed to check collect status batch', { error: results[1].reason?.message })
-    }
-  } catch (err) {
-    logger.error('Failed to check interaction status', { error: err.message })
-  }
-}
-
-const handlePreview = (images, index) => {
-  previewImages.value = images
-  previewIndex.value = index
-  previewShow.value = true
-}
-
-const setFilter = (value) => {
-  if (currentFilter.value === value) return
-  currentFilter.value = value
-  currentPage.value = 1
-  fetchPosts()
-}
-
-const retryFetch = () => {
-  fetchPosts()
-}
-
-const changePage = (page) => {
-  currentPage.value = page
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-  router.push({ query: { ...route.query, page: page > 1 ? page : undefined } })
-}
-
-const fetchSidebarData = async () => {
-  if (sidebarLoaded.value) return
-  sidebarLoaded.value = true
-  sidebarLoading.value = true
-  await Promise.allSettled([
-    fetchHotPosts(),
-    fetchHotTags(),
-    fetchStats()
-  ])
-  sidebarLoading.value = false
-}
-
-const fetchHotPosts = async () => {
-  try {
-    const response = await trendingApi.getHotPosts({ pageNum: 1, pageSize: 5 })
-    hotPosts.value = response?.data?.records || []
-  } catch (err) {
-    logger.error('Failed to fetch hot posts', { error: err.message })
-    hotPosts.value = []
-  }
-}
-
-const fetchHotTags = async () => {
-  try {
-    const response = await trendingApi.getHotTags()
-    hotTags.value = response?.data?.records || []
-  } catch (err) {
-    logger.error('Failed to fetch hot tags', { error: err.message })
-    hotTags.value = []
-  }
-}
-
-const fetchStats = async () => {
-  try {
-    const response = await statsApi.getCommunityStats()
-    stats.value = response?.data || {}
-  } catch (err) {
-    logger.error('Failed to fetch stats', { error: err.message })
-    stats.value = {}
-  }
-}
-
-watch(() => route.query.page, (newPage) => {
-  const page = newPage ? parseInt(newPage) : 1
-  currentPage.value = page
-  fetchPosts()
-})
-
-onMounted(() => {
-  if (route.query.page) {
-    currentPage.value = parseInt(route.query.page) || 1
-  }
-  fetchPosts()
-  fetchSidebarData()
-})
+const articles = computed(
+  () => route.query.view === 'articles' || !!route.query.sort || !!route.query.page
+)
+const { posts, page, sort, loading, error, totalPages, displayedPages, navigate, load } =
+  useCampusFeed()
 </script>
 
 <template>
-  <div class="home-page">
-    <div class="home-container">
-      <main class="main-content">
-        <div class="section-header">
-          <h2 class="section-title">文章列表</h2>
-          <HomeFilters
-            :filters="filters"
-            :current-filter="currentFilter"
-            @update="setFilter"
-          />
-        </div>
-
-        <PostCardList
-          :posts="posts"
-          :liked-posts="likedPosts"
-          :collected-posts="collectedPosts"
-          :loading="loading"
-          :error="error"
-          :error-message="errorMessage"
-          @retry="retryFetch"
-          @update:liked-posts="(val) => likedPosts = val"
-          @update:collected-posts="(val) => collectedPosts = val"
-          @preview-image="handlePreview"
-        />
-
-        <div v-if="totalPages > 1" class="pagination">
-          <button class="page-btn" :disabled="currentPage <= 1" @click="changePage(currentPage - 1)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="15 18 9 12 15 6"/>
-            </svg>
-            上一页
-          </button>
-          <button
-            v-for="page in displayedPages"
-            :key="page"
-            class="page-btn"
-            :class="{ active: page === currentPage }"
-            @click="changePage(page)"
+  <section class="campus-home" aria-labelledby="articles-heading">
+    <header>
+      <div class="mast">
+        <div class="eyebrow" aria-hidden="true">
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linejoin="round"
           >
-            {{ page }}
-          </button>
-          <button class="page-btn" :disabled="currentPage >= totalPages" @click="changePage(currentPage + 1)">
-            下一页
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="9 18 15 12 9 6"/>
-            </svg>
-          </button>
+            <path d="m3 10 18-7-7 18-3-8-8-3ZM11 13 21 3" />
+          </svg>
+          CAMPUS CIRCLE
         </div>
-      </main>
-
-      <HomeSidebar
-        :hot-posts="hotPosts"
-        :hot-tags="hotTags"
-        :stats="stats"
-        :loading="sidebarLoading"
-      />
+        <h1 id="articles-heading">校园圈</h1>
+      </div>
+      <div class="tools">
+        <nav aria-label="内容类型" class="switch">
+          <router-link
+            to="/"
+            :aria-current="!articles ? 'page' : undefined"
+            :class="{ selected: !articles }"
+            >动态</router-link
+          >
+          <router-link
+            to="/?view=articles"
+            :aria-current="articles ? 'page' : undefined"
+            :class="{ selected: articles }"
+            >文章</router-link
+          >
+        </nav>
+        <CampusDiscovery />
+      </div>
+    </header>
+    <div class="wall" v-if="!articles">
+      <WallStream />
+      <WallReading :posts="posts" :loading="loading" :error="error" @retry="load" />
     </div>
-    <ImagePreview
-      :images="previewImages"
-      :initial-index="previewIndex"
-      :show="previewShow"
-      @close="previewShow = false"
-    />
-  </div>
+    <template v-else>
+      <div class="options">
+        <HomeFilters :filters="filters" :current-filter="sort" @update="navigate(1, $event)" />
+        <router-link to="/post-edit">写文章 ↗</router-link>
+      </div>
+      <PostCardList :posts="posts" :loading="loading" :error="error" @retry="load" />
+      <nav v-if="!loading && !error && totalPages > 1" aria-label="分页导航">
+        <button :disabled="page <= 1" @click="navigate(page - 1)" aria-label="上一页">‹</button>
+        <button
+          v-for="n in displayedPages"
+          :key="n"
+          :aria-current="n === page ? 'page' : undefined"
+          @click="navigate(n)"
+        >
+          {{ n }}
+        </button>
+        <button :disabled="page >= totalPages" @click="navigate(page + 1)" aria-label="下一页">
+          ›
+        </button>
+      </nav>
+    </template>
+  </section>
 </template>
 
 <style scoped>
-.home-page {
-  padding: 24px 0;
-  min-height: calc(100vh - 64px);
+:global(#campus-blog:has(.campus-home)) {
+  background:
+    radial-gradient(ellipse 64% 550px at 10% 90px, rgb(157 208 255 / 55%), transparent),
+    radial-gradient(ellipse 58% 500px at 96% 30px, rgb(201 182 248 / 44%), transparent),
+    radial-gradient(ellipse 50% 550px at 97% 730px, rgb(181 221 229 / 26%), transparent), #f9fafc;
 }
-
-.home-container {
-  max-width: var(--container-xl);
-  margin: 0 auto;
-  padding: 0 24px;
+:global(#campus-blog.dark-mode:has(.campus-home)) {
+  background:
+    radial-gradient(ellipse 55% 380px at 12% 0, rgb(68 111 172 / 24%), transparent),
+    radial-gradient(ellipse 52% 330px at 84% 0, rgb(114 88 160 / 22%), transparent), #16191f;
+}
+.campus-home {
+  --wall-ink: #315cb7;
+  width: min(1040px, calc(100% - clamp(28px, 9vw, 108px)));
+  margin: clamp(26px, 3vw, 38px) auto 68px;
+  padding: clamp(28px, 3vw, 38px) clamp(22px, 4vw, 48px) 34px;
+  border: 1px solid var(--journal-edge);
+  border-radius: calc(var(--campus-radius) * 1.5);
+  background: var(--journal-paper);
+  box-shadow: var(--journal-shadow);
+}
+.dark-mode .campus-home {
+  --wall-ink: #a5c7ff;
+}
+.eyebrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--wall-ink);
+  letter-spacing: 0.18em;
+  font: 650 11px/1.2 var(--font-sans);
+  margin-bottom: 6px;
+}
+.wall {
   display: grid;
-  grid-template-columns: 1fr 320px;
-  gap: 24px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 33%);
+  gap: clamp(24px, 3vw, 38px);
+  padding-top: 28px;
 }
-
-.main-content {
-  min-width: 0;
+.wall aside {
+  border-left: 1px solid var(--journal-line);
+  padding-left: clamp(24px, 3vw, 38px);
 }
-
-.section-header {
+.options {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20px;
+  margin-top: 24px;
 }
-
-.section-title {
-  font-size: 1.375rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  letter-spacing: -0.01em;
+.options a {
+  font-size: 14px;
+  color: var(--wall-ink);
 }
-
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 32px;
-  padding: 16px 0;
+nav.switch {
+  margin: 0;
+  padding: 3px;
+  gap: 3px;
+  background: var(--journal-tint);
+  border-radius: 44px;
+  border: 1px solid var(--journal-edge);
+  box-shadow: var(--journal-shadow);
 }
-
-.page-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 40px;
-  height: 40px;
-  padding: 0 12px;
-  font-size: 0.875rem;
-  font-weight: 500;
+.switch a {
+  border-radius: 22px;
+  font-size: 15px;
+  line-height: 1.4;
   color: var(--text-secondary);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  cursor: pointer;
-  transition: all var(--transition);
-  box-shadow: var(--glass-shadow);
+  padding: 8px 24px;
 }
-
-.page-btn:hover:not(:disabled):not(.active) {
-  background: var(--glass-hover);
-  border-color: var(--primary);
-  color: var(--primary);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
+.switch .selected {
+  color: var(--text-primary);
+  background: var(--surface);
+  font-weight: 650;
+  box-shadow: 0 1px 5px rgb(32 44 68 / 15%);
 }
-
-.page-btn.active {
-  background: linear-gradient(135deg, var(--primary-start), var(--primary-end));
-  border-color: transparent;
-  color: white;
-  box-shadow: var(--shadow-sm), var(--shadow-glow-primary);
+header,
+.tools,
+nav {
+  display: flex;
+  align-items: center;
 }
-
-.page-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--journal-line);
 }
-
-@media (max-width: 992px) {
-  .home-container {
-    grid-template-columns: 1fr;
+h1 {
+  font-size: clamp(31px, 3.2vw, 42px);
+  font-weight: 760;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+.tools {
+  gap: 14px;
+}
+nav {
+  justify-content: center;
+  gap: 4px;
+  margin-top: 32px;
+  flex-wrap: wrap;
+}
+nav button {
+  min-width: 36px;
+  min-height: 38px;
+  border-radius: 20px;
+  color: var(--text-secondary);
+}
+nav button[aria-current] {
+  color: var(--surface);
+  background: var(--text-primary);
+}
+nav button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 780px) {
+  .wall {
+    display: block;
+    padding-top: 20px;
+  }
+  .wall aside {
+    border-left: 0;
+    border-top: 1px solid var(--journal-line);
+    padding: 24px 0 0;
+    margin-top: 22px;
   }
 }
-
-@media (max-width: 768px) {
-  .home-page {
-    padding: 16px 0;
+@media (max-width: 650px) {
+  .campus-home {
+    width: calc(100% - 24px);
+    margin-top: 14px;
+    padding: 26px 20px;
   }
-  .home-container {
-    padding: 0 16px;
-    gap: 16px;
+  header {
+    gap: 14px;
+    padding-bottom: 16px;
   }
-  .section-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
+  .tools {
+    width: 100%;
+    justify-content: space-between;
   }
-  .pagination {
-    flex-wrap: wrap;
+}
+@media (max-width: 370px) {
+  .campus-home {
+    padding-inline: 14px;
+  }
+  .tools {
+    gap: 5px;
   }
 }
 </style>

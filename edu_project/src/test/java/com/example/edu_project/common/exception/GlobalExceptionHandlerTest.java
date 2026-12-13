@@ -1,13 +1,20 @@
 package com.example.edu_project.common.exception;
 
 import com.example.edu_project.common.result.Result;
+import com.example.edu_project.utils.JwtUtils;
+import com.example.edu_project.utils.UserContext;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -17,37 +24,18 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.validation.beanvalidation.MethodValidationPostProcessor;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.validation.beanvalidation.MethodValidationPostProcessor;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.NoHandlerFoundException;
-
-import jakarta.validation.ConstraintViolation;
-import jakarta.validation.ConstraintViolationException;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
-import javax.crypto.BadPaddingException;
-import java.util.Set;
-
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-import com.example.edu_project.config.RateLimitProperties;
-import com.example.edu_project.utils.JwtUtils;
-import org.springframework.boot.test.mock.mockito.MockBean;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * GlobalExceptionHandler 单元测试
@@ -56,7 +44,7 @@ import static org.mockito.Mockito.when;
 @SpringBootTest
 @AutoConfigureMockMvc
 @WithMockUser
-@Import({GlobalExceptionHandlerTest.TestController.class, RateLimitProperties.class})
+@Import(GlobalExceptionHandlerTest.TestController.class)
 public class GlobalExceptionHandlerTest {
 
     @Autowired
@@ -68,12 +56,7 @@ public class GlobalExceptionHandlerTest {
     @BeforeEach
     void setUpMock() {
         when(jwtUtils.extractTokenFromRequest(any())).thenReturn("mock-jwt-token");
-        when(jwtUtils.isRefreshToken(anyString())).thenReturn(false);
-        when(jwtUtils.isTokenExpired(anyString())).thenReturn(false);
-        when(jwtUtils.isTokenRevoked(anyString())).thenReturn(false);
-        when(jwtUtils.getUsernameFromToken(anyString())).thenReturn("testuser");
-        when(jwtUtils.getUserIdFromToken(anyString())).thenReturn(1L);
-        when(jwtUtils.getRoleFromToken(anyString())).thenReturn("user");
+        when(jwtUtils.authenticate(anyString())).thenReturn(new UserContext(1L, "user"));
     }
 
     @TestConfiguration

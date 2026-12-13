@@ -1,30 +1,23 @@
 package com.example.edu_project.service.impl;
 
 import com.example.edu_project.common.exception.BusinessException;
-import com.example.edu_project.dto.UserLoginRequest;
-import com.example.edu_project.dto.UserRegisterRequest;
-import com.example.edu_project.dto.UserRegisterResponse;
-import com.example.edu_project.vo.UserLoginResponse;
+import com.example.edu_project.dto.auth.UserLoginRequest;
+import com.example.edu_project.dto.auth.UserRegisterRequest;
+import com.example.edu_project.vo.user.UserRegisterResponse;
 import com.example.edu_project.entity.SysUser;
 import com.example.edu_project.mapper.SysUserMapper;
-import com.example.edu_project.service.SysUserService;
+import com.example.edu_project.service.auth.SysUserService;
 import com.example.edu_project.utils.JwtUtils;
+import com.example.edu_project.vo.user.UserLoginResponse;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
 
 /**
  * SysUserService 单元测试
@@ -43,7 +36,7 @@ public class SysUserServiceImplTest {
     @Autowired
     private BCryptPasswordEncoder passwordEncoder;
 
-    @MockBean
+    @Autowired
     private JwtUtils jwtUtils;
 
     private static final String TEST_PASSWORD = "Test1234!";
@@ -53,11 +46,6 @@ public class SysUserServiceImplTest {
     void setUp() {
         // 清理测试数据
         sysUserMapper.delete(null);
-        // 重置Mock
-        reset(jwtUtils);
-        // 设置Mock JWT返回值
-        when(jwtUtils.generateToken(anyLong(), anyString(), anyString())).thenReturn("mock.jwt.token");
-        when(jwtUtils.generateRefreshToken(anyLong(), anyString(), anyString())).thenReturn("mock.refresh.token");
     }
 
     // ==================== 用户注册测试 ====================
@@ -247,13 +235,11 @@ public class SysUserServiceImplTest {
 
         assertNotNull(response);
         assertNotNull(response.getToken());
-        assertEquals("mock.jwt.token", response.getToken());
-        assertEquals("mock.refresh.token", response.getRefreshToken());
+        assertEquals(response.getId(), jwtUtils.authenticate(response.getToken()).getUserId());
+        assertNotNull(response.getRefreshToken());
         assertEquals(username, response.getUsername());
 
-        // 验证JWT生成被调用
-        verify(jwtUtils, times(1)).generateToken(anyLong(), eq(username), eq("user"));
-        verify(jwtUtils, times(1)).generateRefreshToken(anyLong(), eq(username), eq("user"));
+        assertEquals(1, jwtUtils.getUserDeviceCount(response.getId()));
     }
 
     @Test
@@ -268,7 +254,7 @@ public class SysUserServiceImplTest {
         });
 
         assertEquals(401, exception.getCode());
-        assertEquals("用户名或密码错误", exception.getMessage());
+        assertEquals("用户名/邮箱或密码错误", exception.getMessage());
     }
 
     @Test
@@ -292,7 +278,7 @@ public class SysUserServiceImplTest {
         });
 
         assertEquals(401, exception.getCode());
-        assertEquals("用户名或密码错误", exception.getMessage());
+        assertEquals("用户名/邮箱或密码错误", exception.getMessage());
     }
 
     @Test
@@ -340,13 +326,13 @@ public class SysUserServiceImplTest {
         loginRequest.setUsername(username);
         loginRequest.setPassword("WrongPassword123!");
 
-        // 前4次应该返回用户名或密码错误
+        // 前4次应该返回用户名/邮箱或密码错误
         for (int i = 0; i < 4; i++) {
             BusinessException exception = assertThrows(BusinessException.class, () -> {
                 sysUserService.login(loginRequest);
             });
             assertEquals(401, exception.getCode());
-            assertEquals("用户名或密码错误", exception.getMessage());
+            assertEquals("用户名/邮箱或密码错误", exception.getMessage());
         }
 
         // 第5次失败后账户应被锁定

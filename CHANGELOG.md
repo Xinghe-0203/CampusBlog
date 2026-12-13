@@ -4,38 +4,263 @@
 
 ---
 
-## v2.0.18b (2026-06-24)
+## 校园圈重构（未发布）
 
-### 后端修复 — SQLite 兼容性
+- 项目更名为「校园圈」，应用标识为 `campus-circle`。重构分支沿用原 SQLite 文件名、数据库设置和 JWT 密钥路径。
+- 生产 Vue HTML、JS、CSS 与 API 一同打进 `campus-circle.jar`，同端口服务。端口、SQLite/MySQL 和邮件按需配置；默认保存随机 JWT 密钥，移除通用默认管理密码。
+- 数据库启动和初始化按环境显式校验；全新 MySQL 脚本不再切换固定数据库或删除原表。Docker 默认使用 SQLite，可选择独立 MySQL 服务。
+- 登录、单次刷新、设备注销和密码变更统一以数据库会话为准；浏览器会话收拢，隔离跨页和跨标签的旧响应。
+- 统一文章查询、草稿与标签写入，改善榜单排序和更新边界；编辑器保留保存期间的新改动，不把草稿与已发布文章混用。
+- 改善关注、校友圈、消息与通知的事务和列表处理。统一校园首页、导航和阅读的响应式外观，完善搜索加载与失败恢复。
+- 建立三库回归与单 JAR 真实网络验证，重写部署、使用与开发文档。此分支面向新安装，未提供旧数据库迁移。
 
-- **`GREATEST` 函数导致后端崩溃**: SQLite 不支持 `GREATEST`，删除校友圈动态时触发 `org.sqlite.SQLiteException: no such function: GREATEST`。将 `SysUserMapper.decrementFollowerCount`/`decrementFollowingCount` 和 `TopicMapper.decrementPostCount` 中的 `GREATEST(x - 1, 0)` 替换为 `CASE WHEN x > 0 THEN x - 1 ELSE 0 END`
-- **`LEAST` + `TIMESTAMPADD` + `NOW()` 函数不兼容**: `SysUserMapper.incrementLoginFailCount` 使用 `LEAST`、`TIMESTAMPADD` 和 `NOW()`。替换为：
-  - `LEAST(x, 2147483647)` → `CASE WHEN x > 2147483647 THEN 2147483647 ELSE x END`
-  - `TIMESTAMPADD('MINUTE', n, NOW())` → `datetime('now', '+' || n || ' minutes')`
-  - `NOW()` → `datetime('now')`
-- **`JSON_CONTAINS` / `JSON_TABLE` / `JSON_UNQUOTE` 函数不兼容**: SQLite 不支持这些 JSON 函数。
-  - `CirclePostMapper.countByTopicId`: 改用 `LIKE` 匹配 `topic_ids` 字段
-  - `CirclePostMapper.countByTopicIds`: 移除 `JSON_TABLE`，改为查询所有 `topic_ids` 后在 Java 层解析 JSON 数组并统计
-  - `TopicMapper.recalculateAllTrendingScore` / `recalculateAllPostCount`: 将 `JSON_CONTAINS` 替换为 `LIKE` 匹配
-  - `CircleServiceImpl.getTopicPosts`: 将 `.apply("JSON_CONTAINS(...)")` 替换为 MyBatis Plus 的 `.like(...)` 条件组合
+## Unreleased (2026-10-14)
+
+### 修复与清理
+
+- Docker Compose 明确设置 `DB_TYPE=mysql`，避免应用继承 `.env.example` 的 SQLite 默认值却连接 MySQL。
+- `.env.example` 同时配置文件和 multipart 请求大小，修复单文件上限大于请求上限的问题；Vite 配置改用 ESM 文件 URL 解析路径。
+- 删除无路由引用且与 `HotPosts.vue` 重复的 `PostSearch.vue`；清理未使用的前端环境变量声明。
+- 删除未被使用的分页 composable、后端响应类型副本及路由辅助函数的冗余导出。
+- 更新 Vue/Vite/Vitest 依赖以处理已知 npm 安全告警，并补齐覆盖率和 Vitest UI 脚本依赖。
+- 精简并更正重复、过时的项目说明与部署指南；`CLAUDE.md` 保留为 `AGENTS.md` 指引。
+
+---
+
+## v2.0.24 (2026-06-24)
+
+### Bug 修复
+
+- **热度榜单同一文章重复占位**: `selectHotPosts` SQL 查询 7 天数据时，`blog_trending` 表按 `(post_id, date)` 每天存一条记录，导致同一篇文章最多出现 7 次。改为自连接 + `MAX(date)` 去重，每个文章只返回最近日期的记录
+- **校友圈热门动态无时间范围过滤**: `getHotContent()` 查询热门校友圈动态时缺少时间范围限制，与文章的 7 天窗口不一致。增加 `createTime >= dateStart` 过滤条件
+- **SQLite 不支持 GREATEST 函数**: 3 处 Mapper XML 使用 MySQL 特有的 `GREATEST()` 函数但缺少 SQLite 方言变体，导致运行时 `SQLITE_ERROR: no such function: GREATEST`。拆分为 MySQL/SQLite/H2 三种变体：
+  - `TopicMapper.xml#decrementPostCount` — MySQL 用 `GREATEST()`, SQLite 用 `MAX()`, H2 用 `CASE WHEN`
+  - `SysUserMapper.xml#decrementFollowerCount` — 同上
+  - `SysUserMapper.xml#decrementFollowingCount` — 同上
 
 ### 影响文件
 
 | 文件 | 改动类型 |
 |------|----------|
-| `edu_project/src/main/java/.../mapper/SysUserMapper.java` | SQL 兼容性修复 |
-| `edu_project/src/main/java/.../mapper/CirclePostMapper.java` | SQL 兼容性修复 |
-| `edu_project/src/main/java/.../mapper/TopicMapper.java` | SQL 兼容性修复 |
-| `edu_project/src/main/java/.../service/impl/CircleServiceImpl.java` | 查询条件修复 |
+| `edu_project/src/main/resources/mapper/BlogTrendingMapper.xml` | selectHotPosts 自连接去重 |
+| `edu_project/src/main/java/.../service/content/impl/TrendingServiceImpl.java` | circle 帖子加时间范围过滤 |
+| `edu_project/src/main/resources/mapper/TopicMapper.xml` | decrementPostCount 拆分 MySQL/SQLite/H2 变体 |
+| `edu_project/src/main/resources/mapper/SysUserMapper.xml` | decrementFollowerCount/decrementFollowingCount 拆分 MySQL/SQLite/H2 变体 |
 
 ---
 
-## v2.0.18 (2026-06-24)
+## v2.0.23 (2026-06-10)
+
+### 新功能
+
+- **QuickComposer 快速发布组件**: Circle 页面新增 Twitter/X 风格快速发布器，支持文字、图片（最多9张）、视频（最多1个，100MB）、话题选择、位置输入、Ctrl+Enter 提交
+- **视频上传预览**: QuickComposer 支持视频文件选择、预览播放、上传进度条
+- **渐变占位背景**: Home.vue 无封面文章卡片显示渐变灰背景，统一卡片视觉结构
+
+### 功能增强
+
+- **Home 布局统一**: 移除 Featured 大卡片布局，所有文章统一使用 `bento-standard` 双列网格布局
+- **热门文章页面**: `PostSearch.vue` 重命名为 `HotPosts.vue`，路由改为 `/hot-posts`
+
+### Bug 修复
+
+- **CORS 配置**: `.env:55` 全角逗号改为半角逗号，修复跨域请求问题
+- **热门标签加载失败**: `Home.vue` 修复 `response?.data?.records || []` 响应解析
+- **热门标签类型错误**: `trending.ts` `getHotTags()` 返回类型修正
+
+### 影响文件
+
+| 文件 | 改动类型 |
+|------|----------|
+| `QuickComposer.vue` | 新增组件（图片/视频上传、话题、位置） |
+| `Circle.vue` | 集成 QuickComposer |
+| `Home.vue` | 移除 Featured 布局、统一卡片、渐变占位 |
+| `HotPosts.vue` | 从 PostSearch 重命名 |
+| `trending.ts` | getHotTags 类型修复 |
+| `.env` | CORS 逗号修复 |
+
+---
+
+## v2.0.22 (2026-06-09)
+
+### Bug 修复
+
+- **昵称修改不生效**: `SysUserServiceImpl.java` 移除 `htmlSanitizer.sanitizePlainText()`，与注册行为一致
+- **私信头像不显示**: `Messages.vue` 内联SVG改为 `/default-avatar.png` 静态文件
+- **时间显示错乱**: `application.yml` 添加 `write-dates-as-timestamps: false`，修复 LocalDateTime 序列化为数组的问题
+- **草稿ID提取失败**: `PostEdit.vue` 兼容 `res.data` 为数字或对象格式
+- **写文章加载旧内容**: `PostEdit.vue` 移除无条件 `fetchDraft()`
+- **搜索不全面**: `PostQueryServiceImpl.java` 搜索增加 `summary` 字段匹配
+- **移动端宽度不一致**: `PostSearch.vue` `max-width` 改为 `var(--container-xl)` + `@media 768px` 响应式
+- **CirclePost.vue TypeScript**: `location` 类型修复 `null` → `undefined`
+
+### 功能增强
+
+- **弹窗@提及功能**: `Circle.vue` 弹窗添加 @用户搜索和选择功能
+- **弹窗多话题选择**: `selectedTopic` 改为 `selectedTopics` 数组，支持多选
+- **弹窗草稿保存**: 弹窗关闭时自动保存草稿，打开时恢复
+- **CSS line-clamp**: 在 `utilities.css` + 7个组件中添加标准 `line-clamp` 属性
+- **在线状态UI清理**: `Messages.vue` 移除不支持的在线状态显示
+
+### 数据库
+
+- **计数器同步脚本**: 新建 `fix-counter-sync.sql`，修复 `like_count`/`collect_count` 与实际记录不一致
+  - 执行方式: `sqlite3 edu_project/campus_blog.db < edu_project/src/main/resources/fix-counter-sync.sql`
+
+### 基础设施
+
+- **前端环境配置统一**: 合并 `.env.development` 和 `.env.production` 为单一 `.env` 文件
+- **Vercel 部署**: 添加 `vercel.json` 配置 `/api` 和 `/uploads` 代理
+- **项目技能**: 新建 `.omc/skills/` 目录，包含 4 个项目技能
+
+### 影响文件
+
+| 文件 | 改动类型 |
+|------|----------|
+| `SysUserServiceImpl.java` | 移除昵称 sanitizer |
+| `PostQueryServiceImpl.java` | 搜索增加 summary 字段 |
+| `application.yml` | Jackson 时间配置 |
+| `PostSearch.vue` | 响应式修复 |
+| `PostEdit.vue` | 草稿逻辑修复 |
+| `Messages.vue` | 头像修复 + 移除在线状态 |
+| `PostDetail.vue` | 移动端 padding |
+| `Circle.vue` | @提及 + 多话题 + 草稿 |
+| `CirclePost.vue` | TypeScript 修复 |
+| `utilities.css` | line-clamp 标准属性 |
+| `fix-counter-sync.sql` | 新建 |
+
+---
+
+## v2.0.21 (2026-06-07)
+
+### 前端交互优化
+
+- **PostDetail.vue 乐观更新与防抖**: 点赞、收藏、关注操作添加防抖状态（`isTogglingLike`/`isTogglingCollect`/`isTogglingFollow`），防止重复请求；采用乐观更新策略，先更新 UI 再发请求，失败时自动回滚；使用后端返回的实际 `action` 状态和计数替代前端本地翻转
+- **PostCardList.vue 乐观更新与防抖**: 点赞/收藏操作添加防抖 Set（`togglingLikes`/`togglingCollects`），防止同一文章重复操作；保存操作前状态快照，失败时完整回滚 Set 和计数；使用后端返回的 `likeCount`/`collectCount` 替代前端 ±1
+- **Circle.vue 校友圈点赞优化**: 添加操作前状态备份，失败时完整回滚；使用后端返回的 `action` 和 `likeCount` 确保前后端状态一致
+- **状态布尔值修复**: `PostDetail.vue` 中 `isLiked`/`isCollected`/`isFollowing` 赋值添加 `!!` 确保布尔类型，避免 falsy 值导致的状态异常
+
+### 移动端导航重构
+
+- **Navbar.vue 移动端菜单重构**: 移动端菜单拆分为 overlay + menu 双层结构，overlay 点击关闭菜单；修复移动端菜单层级问题（dropdown z-index 修复）
+- **移动端样式优化**: 移动端搜索框移除 glassmorphism 改用实体背景提升可读性；导航链接添加 `min-height: 48px` 满足触摸目标尺寸要求；添加 `-webkit-tap-highlight-color` 和 `-webkit-overflow-scrolling` 改善触摸体验
+- **移动端下拉菜单适配**: 768px 断点下 dropdown 改为全宽固定定位，优化移动端个人中心下拉菜单体验
+
+### 类型定义修复
+
+- **follow.ts FollowCounts 接口修正**: 字段名从 `followers`/`following` 改为 `followerCount`/`followingCount`，与后端返回字段对齐；新增可选 `userId` 字段
+
+### 影响文件
+
+| 文件 | 改动类型 |
+|------|----------|
+| `edu_project_vue/src/views/post/PostDetail.vue` | 乐观更新 + 防抖 |
+| `edu_project_vue/src/components/home/PostCardList.vue` | 乐观更新 + 防抖 |
+| `edu_project_vue/src/views/circle/Circle.vue` | 点赞优化 + 回滚 |
+| `edu_project_vue/src/components/layout/Navbar.vue` | 移动端菜单重构 |
+| `edu_project_vue/src/types/follow.ts` | 类型定义修正 |
+| `edu_project_vue/src/utils/__tests__/toast.test.ts` | 测试修复 |
+
+---
+
+## v2.0.20 (2026-06-06)
+
+### 多数据库 Mapper XML 支持
+
+- **MyBatis DatabaseIdProvider 多方言**: 为 4 个 Mapper XML 添加 `databaseId` 属性，支持 MySQL / SQLite / H2 三种数据库方言自动切换
+- **BlogPostTagMapper.xml**: `batchInsertPostTags` 新增 SQLite 方言（`INSERT OR IGNORE`）和 H2 兼容版本
+- **BlogTrendingMapper.xml**: `upsert` 新增 SQLite 方言（`INSERT OR REPLACE`）和 H2 兼容版本（`MERGE INTO`）
+- **SysUserMapper.xml**: `incrementLoginFailCount` 新增 SQLite 方言（`datetime` 函数）和 H2 兼容版本（`DATEADD`）；新增 `incrementFollowerCount`、`decrementFollowerCount`、`incrementFollowingCount`、`decrementFollowingCount` 原子计数操作
+- **TopicMapper.xml**: `recalculateAllTrendingScore` 和 `recalculateAllPostCount` 新增 SQLite 方言（`json_each`）和 H2 兼容版本
+
+### 后端测试完善
+
+- **新增 11 个 Controller 测试**: BlogCollectControllerTest、BlogTagControllerTest、FollowControllerTest、MessageControllerTest、NotificationControllerTest、PasswordControllerTest、ReportControllerTest、ShareControllerTest、StatisticsControllerTest、TopicControllerTest、TrendingControllerTest
+- **新增 11 个 Service 测试**: BlogCollectServiceImplTest、BlogTagServiceImplTest、CircleInteractionServiceImplTest、CircleQueryServiceImplTest、FollowServiceImplTest、MessageServiceImplTest、NotificationServiceImplTest、ReportServiceImplTest、ShareServiceImplTest、StatisticsServiceImplTest、TopicServiceImplTest
+
+### 前端修复
+
+- **user.ts 类型定义更新**: User 接口字段调整，补充可选属性
+- **PasswordReset.vue 密码重置页面优化**: 改进密码强度检测、验证码重发逻辑、表单校验
+
+### 影响文件
+
+| 文件 | 改动类型 |
+|------|----------|
+| `edu_project/src/main/resources/mapper/BlogPostTagMapper.xml` | 多数据库方言 |
+| `edu_project/src/main/resources/mapper/BlogTrendingMapper.xml` | 多数据库方言 |
+| `edu_project/src/main/resources/mapper/SysUserMapper.xml` | 多数据库方言 + 新增原子操作 |
+| `edu_project/src/main/resources/mapper/TopicMapper.xml` | 多数据库方言 |
+| `edu_project/src/test/java/.../controller/` (11 个) | 新增 Controller 测试 |
+| `edu_project/src/test/java/.../service/impl/` (11 个) | 新增 Service 测试 |
+| `edu_project_vue/src/types/user.ts` | 类型定义 |
+| `edu_project_vue/src/views/auth/PasswordReset.vue` | 页面优化 |
+
+---
+
+## v2.0.19 (2026-06-06)
+
+### 邮件服务修复
+
+- **MAIL_FROM 配置未生效**: `EmailServiceImpl` 的 `fromEmail` 只读取 `spring.mail.username`，导致发件人始终等于 SMTP 账号。改为优先读取 `mail.from`（即 `.env` 中的 `MAIL_FROM`）
+- **邮件发送失败后冷却时间未重置**: `sendVerificationCode()`（密码找回）发送失败时只清理了 `verificationStore`，未清理 `sendTimeStore`，导致用户失败后仍需等待冷却。已修复为与注册验证码逻辑一致
+- **邮件模板硬编码有效期**: `buildEmailTemplate()` 中写死"5 分钟"，未使用配置的 `expireMinutes`。改为动态变量
+- **注释与实际不符**: `generateSecureCode()` 注释写"8 位验证码"，实际为 6 位。已修正注释
+- **application.yml 配置优化**: 移除无效的 `spring.mail.properties.mail.from`，新增独立的 `mail.from` 配置项；增加 SSL 支持（`ssl.enable`）适配 QQ 邮箱 465 端口
+- **CORS 端口扩展**: `.env` 中 `CORS_ALLOWED_ORIGINS` 扩展为包含所有常见本地开发端口（3000/3001/5173/4173/8080/8081/4200/4201）
+
+### 点赞/收藏计数修复
+
+- **前端列表页乐观更新无回滚**: `PostCardList.vue` 点击点赞/收藏后先改前端计数再发请求，失败时仅 toast 错误未回滚计数。已添加请求失败后的计数和状态回滚逻辑
+- **后端状态缓存未清除**: `toggleLike`/`toggleCollect` 未清除 `STATUS_CACHE`，导致点赞后 2 分钟内状态检查返回旧值。已添加 `@CacheEvict` 注解
+- **管理员删除文章未清计数**: `adminDeletePost` 软删除点赞/收藏记录但未同步减少 `blog_post` 计数。已添加重置 `like_count=0` 和 `collect_count=0`
+- **普通删除文章未清计数**: `deletePost` 同样未清理关联计数。已修复
+- **校友圈点赞缺少上限保护**: `CirclePostMapper.xml` 的 `incrementLikeCount` 无上限保护（文章点赞有）。已添加 `CASE WHEN like_count < 100000000`
+
+### 影响文件
+
+| 文件 | 改动类型 |
+|------|----------|
+| `edu_project/src/main/java/.../service/auth/impl/EmailServiceImpl.java` | 邮件修复 |
+| `edu_project/src/main/resources/application.yml` | SSL 配置 |
+| `edu_project/.env.example` | MAIL_FROM 注释优化 |
+| `edu_project_vue/src/components/home/PostCardList.vue` | 回滚逻辑 |
+| `edu_project/src/main/java/.../service/social/impl/BlogLikeServiceImpl.java` | @CacheEvict |
+| `edu_project/src/main/java/.../service/social/impl/BlogCollectServiceImpl.java` | @CacheEvict |
+| `edu_project/src/main/java/.../service/post/impl/BlogPostServiceImpl.java` | 删除清计数 |
+| `edu_project/src/main/resources/mapper/CirclePostMapper.xml` | 上限保护 |
+
+---
+
+## v2.0.18 (2026-06-05)
 
 ### 后端修复
 
-- **热搜榜单文章重复显示**: `BlogTrendingMapper.selectHotPosts` 查询最近7天的 `blog_trending` 记录时未按 `post_id` 去重，导致同一篇文章在运行时间较长后出现多次。修改为使用子查询按 `post_id` + `MAX(date)` 去重，只取每篇文章最近日期的记录
-- **影响文件**: `edu_project/src/main/resources/mapper/BlogTrendingMapper.xml`
+- **缓存键冲突导致 ClassCastException**: `checkLikeStatus` 和 `checkCollectStatus` 共用 `STATUS_CACHE`，键格式均为 `userId:postId`，导致点赞状态缓存命中后返回 `LikeStatusVO` 给收藏接口。修复：缓存键添加前缀 `'like:'` 和 `'collect:'`
+- **MyBatis Plus DatabaseIdProvider 缺失**: 新增 `DatabaseIdProvider` Bean 支持 XML 中 `databaseId` 多数据库方言（MySQL/SQLite），修复 SQLite 环境下 XML SQL 语句选择错误
+- **TrendingServiceImpl UNIQUE 约束冲突**: `baseMapper.insert()` 改为 `baseMapper.upsert()`，解决 `blog_trending` 表 `UNIQUE(post_id)` 约束冲突
+- **Logback 日志不写入文件**: 移除语法错误的 TurboFilter（`<filter>` 应为 `<turboFilter>`），修复 `default` profile 缺少文件 appender，修复 `dev` profile 主日志缺少 `ASYNC_FILE`
+
+### 前端构建
+
+- **TypeScript 编译通过**: `npm run build` 零错误
+- **Vite 代理正常**: `/api` 代理到 `http://localhost:8825`，登录和 API 调用均正常
+
+### 测试结果
+
+- **55/55 GET 端点全部通过**（直连 + 代理双通道验证）
+- **写入端点全部正常**: 文章创建、评论、点赞、收藏、私信、分享、校友圈、草稿、举报
+- **预期 400 错误已验证**: "不能给自己发私信"、"不能举报自己"、"不能关注自己"
+
+### 影响的文件
+
+| 文件 | 改动类型 |
+|------|----------|
+| `edu_project/src/main/java/.../service/social/impl/BlogLikeServiceImpl.java` | 缓存键前缀 |
+| `edu_project/src/main/java/.../service/social/impl/BlogCollectServiceImpl.java` | 缓存键前缀 |
+| `edu_project/src/main/java/.../config/db/MybatisPlusConfig.java` | 新增 DatabaseIdProvider |
+| `edu_project/src/main/java/.../service/content/impl/TrendingServiceImpl.java` | upsert 修复 |
+| `edu_project/src/main/resources/logback-spring.xml` | TurboFilter + profile 修复 |
 
 ---
 

@@ -7,7 +7,6 @@ edu_project/uploads/
 *.temp
 *.swp
 *~
-
 # Environment
 .env
 .env.local
@@ -20,6 +19,9 @@ edu_project/uploads/
 *.ipr
 .vscode/
 
+# Database
+*.db
+
 # System
 .DS_Store
 Thumbs.db
@@ -27,16 +29,25 @@ Thumbs.db
 # Build
 target/
 *.class
-*.jar
 *.war
 
 # Logs
 *.log
-logs/
 
 # Node (if any)
 node_modules/
 .gstack/
-
-# AI/Dev tool files
 .omc/
+.idea
+
+# Python test tooling
+__pycache__/
+*.py[cod]
+
+# Local application data, sidecars and generated secrets
+**/.campus-blog/
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3

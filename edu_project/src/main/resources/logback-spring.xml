@@ -172,24 +172,7 @@
     </appender>
 
     <!-- ==================== 日志过滤器 ==================== -->
-    <!-- 过滤掉静态资源和健康检查的请求日志 -->
-    <filter class="ch.qos.logback.classic.filter.TurboFilter">
-        <Evaluator class="ch.qos.logback.classic.boolex.GEventEvaluator">
-            <expression>
-                <![CDATA[
-                    // 过滤健康检查请求
-                    logger.equals("org.springframework.web.servlet.resource.ResourceHttpRequestHandler") ||
-                    // 过滤actuator端点
-                    (marker != null && marker.equals("ACTUATOR")) ||
-                    // 过滤静态资源
-                    (mdc != null && mdc.get("requestUri") != null &&
-                     (mdc.get("requestUri").toString().startsWith("/uploads/") ||
-                      mdc.get("requestUri").toString().startsWith("/actuator/")))
-                ]]>
-            </expression>
-        </Evaluator>
-        <OnMatch>DENY</OnMatch>
-    </filter>
+    <!-- 注：静态资源和健康检查已通过 HttpRequestLoggingInterceptor 的 excludePathPatterns 排除 -->
 
     <!-- ==================== 开发环境配置 ==================== -->
     <springProfile name="dev">
@@ -199,23 +182,25 @@
         <!-- 项目日志 -->
         <logger name="com.example.edu_project" level="DEBUG" additivity="false">
             <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_FILE"/>
+            <appender-ref ref="ASYNC_ERROR"/>
         </logger>
         <!-- 请求日志 -->
-        <logger name="com.example.edu_project.config.HttpRequestLoggingInterceptor" level="DEBUG" additivity="false">
+        <logger name="com.example.edu_project.config.web.HttpRequestLoggingInterceptor" level="DEBUG" additivity="false">
             <appender-ref ref="CONSOLE"/>
             <appender-ref ref="ASYNC_REQUEST"/>
         </logger>
         <!-- 安全日志 -->
-        <logger name="com.example.edu_project.config.SecurityConfig" level="DEBUG" additivity="false">
+        <logger name="com.example.edu_project.config.security.SecurityConfig" level="DEBUG" additivity="false">
             <appender-ref ref="CONSOLE"/>
             <appender-ref ref="ASYNC_SECURITY"/>
         </logger>
-        <logger name="com.example.edu_project.config.JwtAuthenticationFilter" level="DEBUG" additivity="false">
+        <logger name="com.example.edu_project.config.security.JwtAuthenticationFilter" level="DEBUG" additivity="false">
             <appender-ref ref="CONSOLE"/>
             <appender-ref ref="ASYNC_SECURITY"/>
         </logger>
         <!-- 性能日志 -->
-        <logger name="com.example.edu_project.config.PerformanceMonitoringAspect" level="DEBUG" additivity="false">
+        <logger name="com.example.edu_project.aspect.PerformanceMonitoringAspect" level="DEBUG" additivity="false">
             <appender-ref ref="CONSOLE"/>
             <appender-ref ref="ASYNC_PERFORMANCE"/>
         </logger>
@@ -253,18 +238,18 @@
             <appender-ref ref="ASYNC_ERROR"/>
         </logger>
         <!-- 请求日志 -->
-        <logger name="com.example.edu_project.config.HttpRequestLoggingInterceptor" level="INFO" additivity="false">
+        <logger name="com.example.edu_project.config.web.HttpRequestLoggingInterceptor" level="INFO" additivity="false">
             <appender-ref ref="ASYNC_REQUEST"/>
         </logger>
         <!-- 安全日志 -->
-        <logger name="com.example.edu_project.config.SecurityConfig" level="INFO" additivity="false">
+        <logger name="com.example.edu_project.config.security.SecurityConfig" level="INFO" additivity="false">
             <appender-ref ref="ASYNC_SECURITY"/>
         </logger>
-        <logger name="com.example.edu_project.config.JwtAuthenticationFilter" level="INFO" additivity="false">
+        <logger name="com.example.edu_project.config.security.JwtAuthenticationFilter" level="INFO" additivity="false">
             <appender-ref ref="ASYNC_SECURITY"/>
         </logger>
         <!-- 性能日志 -->
-        <logger name="com.example.edu_project.config.PerformanceMonitoringAspect" level="INFO" additivity="false">
+        <logger name="com.example.edu_project.aspect.PerformanceMonitoringAspect" level="INFO" additivity="false">
             <appender-ref ref="ASYNC_PERFORMANCE"/>
         </logger>
         <!-- MyBatis SQL日志 -->
@@ -291,7 +276,7 @@
             <appender-ref ref="ASYNC_AUDIT"/>
         </logger>
         <!-- 限流日志 -->
-        <logger name="com.example.edu_project.config.RateLimitInterceptor" level="WARN" additivity="false">
+        <logger name="com.example.edu_project.config.web.RateLimitInterceptor" level="WARN" additivity="false">
             <appender-ref ref="ASYNC_SECURITY"/>
         </logger>
     </springProfile>
@@ -300,12 +285,43 @@
     <springProfile name="default">
         <root level="INFO">
             <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_FILE"/>
+            <appender-ref ref="ASYNC_ERROR"/>
         </root>
+        <!-- 项目日志 -->
         <logger name="com.example.edu_project" level="INFO" additivity="false">
             <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_FILE"/>
+            <appender-ref ref="ASYNC_ERROR"/>
         </logger>
-        <logger name="com.example.edu_project.config.HttpRequestLoggingInterceptor" level="INFO" additivity="false">
+        <!-- 请求日志 -->
+        <logger name="com.example.edu_project.config.web.HttpRequestLoggingInterceptor" level="INFO" additivity="false">
             <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_REQUEST"/>
+        </logger>
+        <!-- 安全日志 -->
+        <logger name="com.example.edu_project.config.security.SecurityConfig" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_SECURITY"/>
+        </logger>
+        <logger name="com.example.edu_project.config.security.JwtAuthenticationFilter" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_SECURITY"/>
+        </logger>
+        <!-- 性能日志 -->
+        <logger name="com.example.edu_project.aspect.PerformanceMonitoringAspect" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_PERFORMANCE"/>
+        </logger>
+        <!-- 审计日志 -->
+        <logger name="com.example.edu_project.utils.LogUtils" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_AUDIT"/>
+        </logger>
+        <!-- MyBatis SQL日志 -->
+        <logger name="com.example.edu_project.mapper" level="WARN" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_SQL"/>
         </logger>
     </springProfile>
 </configuration>

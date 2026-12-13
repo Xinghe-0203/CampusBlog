@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.edu_project.mapper.SysUserMapper">
+
+    <!-- 时间统一由应用时钟提供。锁到期后开始新的一轮，不写回无关账号字段。 -->
+    <sql id="loginCandidate">
+        WHERE id = #{userId} AND password = #{password} AND status = 1 AND is_deleted = 0
+        <choose>
+            <when test="_databaseId == 'sqlite'">
+                AND (lock_until IS NULL OR datetime(lock_until) &lt;= datetime(#{now}))
+            </when>
+            <otherwise>
+                AND (lock_until IS NULL OR lock_until &lt;= #{now})
+            </otherwise>
+        </choose>
+    </sql>
+
+    <update id="incrementLoginFailCount">
+        UPDATE sys_user SET
+            lock_until = CASE WHEN COALESCE(login_fail_count, 0) = #{maxFailCount} - 1
+                               OR #{maxFailCount} = 1 THEN #{lockUntil} ELSE NULL END,
+            login_fail_count = CASE WHEN COALESCE(login_fail_count, 0) &gt;= #{maxFailCount}
+                THEN 1 ELSE COALESCE(login_fail_count, 0) + 1 END
+        <include refid="loginCandidate"/>
+    </update>
+
+    <update id="acceptLogin">
+        UPDATE sys_user SET login_fail_count = 0, lock_until = NULL
+        <include refid="loginCandidate"/>
+    </update>
+
+    <!-- 原子性增加粉丝数 -->
+    <update id="incrementFollowerCount">
+        UPDATE sys_user SET follower_count = follower_count + 1 WHERE id = #{userId}
+    </update>
+
+    <!-- MySQL: 原子性减少粉丝数 -->
+    <update id="decrementFollowerCount" databaseId="mysql">
+        UPDATE sys_user SET follower_count = GREATEST(follower_count - 1, 0) WHERE id = #{userId}
+    </update>
+
+    <!-- SQLite: 原子性减少粉丝数 -->
+    <update id="decrementFollowerCount" databaseId="sqlite">
+        UPDATE sys_user SET follower_count = MAX(follower_count - 1, 0) WHERE id = #{userId}
+    </update>
+
+    <!-- 默认（H2兼容）: 原子性减少粉丝数 -->
+    <update id="decrementFollowerCount">
+        UPDATE sys_user SET follower_count = CASE WHEN follower_count - 1 &gt; 0 THEN follower_count - 1 ELSE 0 END WHERE id = #{userId}
+    </update>
+
+    <!-- 原子性增加关注数 -->
+    <update id="incrementFollowingCount">
+        UPDATE sys_user SET following_count = following_count + 1 WHERE id = #{userId}
+    </update>
+
+    <!-- MySQL: 原子性减少关注数 -->
+    <update id="decrementFollowingCount" databaseId="mysql">
+        UPDATE sys_user SET following_count = GREATEST(following_count - 1, 0) WHERE id = #{userId}
+    </update>
+
+    <!-- SQLite: 原子性减少关注数 -->
+    <update id="decrementFollowingCount" databaseId="sqlite">
+        UPDATE sys_user SET following_count = MAX(following_count - 1, 0) WHERE id = #{userId}
+    </update>
+
+    <!-- 默认（H2兼容）: 原子性减少关注数 -->
+    <update id="decrementFollowingCount">
+        UPDATE sys_user SET following_count = CASE WHEN following_count - 1 &gt; 0 THEN following_count - 1 ELSE 0 END WHERE id = #{userId}
+    </update>
+
+    <!-- 批量统计每日新增用户数 -->
+    <select id="countUsersGroupByDate" resultType="java.util.Map">
+        SELECT DATE(create_time) as date, COUNT(*) as count FROM sys_user
+        WHERE create_time &gt;= #{since} AND is_deleted = 0
+        GROUP BY DATE(create_time) ORDER BY date
+    </select>
+
+</mapper>

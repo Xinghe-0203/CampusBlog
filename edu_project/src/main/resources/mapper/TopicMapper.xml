@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.edu_project.mapper.TopicMapper">
+
+    <!-- 展开本次访问者可读动态的真实话题，再计数；同一动态关联重复 ID 也只计一条。
+         ew 仅由 CircleVisibility 构造。MyBatis-Plus 自定义 SQL 需要显式过滤逻辑删除。 -->
+    <sql id="readableTopicCounts">
+        SELECT link.topic_id, COUNT(DISTINCT link.post_id) AS total FROM (
+            SELECT blog_circle_post.id AS post_id,
+            <choose>
+                <when test="_databaseId == 'sqlite'"> j.value AS topic_id </when>
+                <otherwise> j.topic_id </otherwise>
+            </choose>
+            FROM blog_circle_post
+            <choose>
+                <when test="_databaseId == 'mysql'">
+                    CROSS JOIN JSON_TABLE(COALESCE(blog_circle_post.topic_ids, JSON_ARRAY()), '$[*]' COLUMNS (topic_id BIGINT PATH '$')) j
+                </when>
+                <when test="_databaseId == 'sqlite'">
+                    CROSS JOIN json_each(CASE WHEN json_valid(blog_circle_post.topic_ids) THEN blog_circle_post.topic_ids ELSE '[]' END) j
+                </when>
+                <otherwise>
+                    JOIN (SELECT id AS topic_id FROM blog_topic) j ON
+                        REGEXP_LIKE(blog_circle_post.topic_ids, CONCAT('(^|[^0-9])', j.topic_id, '([^0-9]|$)'))
+                </otherwise>
+            </choose>
+            ${ew.customSqlSegment}
+            <if test="_databaseId == 'sqlite'"> AND j.type = 'integer' </if>
+        ) link
+        <if test="topicId != null"> WHERE link.topic_id = #{topicId} </if>
+        GROUP BY link.topic_id
+    </sql>
+
+    <select id="discover" resultType="com.example.edu_project.entity.Topic">
+        SELECT t.id, t.name, t.description, t.status, t.create_time,
+               COALESCE(counts.total,0) AS post_count, COALESCE(counts.total,0) AS trending_score
+        FROM blog_topic t
+        LEFT JOIN (<include refid="readableTopicCounts"/>) counts ON t.id = counts.topic_id
+        WHERE t.is_deleted = 0 AND t.status = 1
+        <if test="topicId != null"> AND t.id = #{topicId} </if>
+        <if test="pattern != null"> AND t.name LIKE #{pattern} ESCAPE '!' </if>
+        ORDER BY COALESCE(counts.total,0) DESC, t.create_time DESC, t.id DESC
+    </select>
+
+    <!-- 原子性增加动态数 -->
+    <update id="incrementPostCount">
+        UPDATE blog_topic SET post_count = post_count + 1, trending_score = trending_score + 1 WHERE id = #{topicId}
+    </update>
+
+    <!-- MySQL: 原子性减少动态数 -->
+    <update id="decrementPostCount" databaseId="mysql">
+        UPDATE blog_topic SET post_count = GREATEST(post_count - 1, 0), trending_score = GREATEST(trending_score - 1, 0) WHERE id = #{topicId}
+    </update>
+
+    <!-- SQLite: 原子性减少动态数 -->
+    <update id="decrementPostCount" databaseId="sqlite">
+        UPDATE blog_topic SET post_count = MAX(post_count - 1, 0), trending_score = MAX(trending_score - 1, 0) WHERE id = #{topicId}
+    </update>
+
+    <!-- 默认（H2兼容）: 原子性减少动态数 -->
+    <update id="decrementPostCount">
+        UPDATE blog_topic SET post_count = CASE WHEN post_count - 1 &gt; 0 THEN post_count - 1 ELSE 0 END, trending_score = CASE WHEN trending_score - 1 &gt; 0 THEN trending_score - 1 ELSE 0 END WHERE id = #{topicId}
+    </update>
+
+    <!-- 增加热度分数 -->
+    <update id="incrementTrendingScore">
+        UPDATE blog_topic SET trending_score = trending_score + #{score} WHERE id = #{topicId}
+    </update>
+
+    <!-- MySQL: 重新计算所有话题的热度分数 -->
+    <update id="recalculateAllTrendingScore" databaseId="mysql">
+        UPDATE blog_topic t SET t.trending_score =
+            COALESCE((SELECT COUNT(*) FROM blog_post p WHERE JSON_CONTAINS(p.topic_ids, CAST(t.id AS JSON)) AND p.is_deleted = 0 AND p.status = 1), 0) +
+            COALESCE((SELECT COUNT(*) FROM blog_circle_post cp WHERE JSON_CONTAINS(cp.topic_ids, CAST(t.id AS JSON)) AND cp.is_deleted = 0 AND cp.status = 1), 0)
+    </update>
+
+    <!-- SQLite: 重新计算所有话题的热度分数 -->
+    <update id="recalculateAllTrendingScore" databaseId="sqlite">
+        UPDATE blog_topic SET trending_score =
+            COALESCE((SELECT COUNT(*) FROM blog_post, json_each(blog_post.topic_ids) WHERE CAST(json_each.value AS INTEGER) = blog_topic.id AND blog_post.is_deleted = 0 AND blog_post.status = 1), 0) +
+            COALESCE((SELECT COUNT(*) FROM blog_circle_post, json_each(blog_circle_post.topic_ids) WHERE CAST(json_each.value AS INTEGER) = blog_topic.id AND blog_circle_post.is_deleted = 0 AND blog_circle_post.status = 1), 0)
+    </update>
+
+    <!-- MySQL: 重新计算所有话题的关联动态数（博客+圈子） -->
+    <update id="recalculateAllPostCount" databaseId="mysql">
+        UPDATE blog_topic t SET t.post_count =
+            COALESCE((SELECT COUNT(*) FROM blog_post p WHERE JSON_CONTAINS(p.topic_ids, CAST(t.id AS JSON)) AND p.is_deleted = 0 AND p.status = 1), 0) +
+            COALESCE((SELECT COUNT(*) FROM blog_circle_post cp WHERE JSON_CONTAINS(cp.topic_ids, CAST(t.id AS JSON)) AND cp.is_deleted = 0 AND cp.status = 1), 0)
+    </update>
+
+    <!-- SQLite: 重新计算所有话题的关联动态数（博客+圈子） -->
+    <update id="recalculateAllPostCount" databaseId="sqlite">
+        UPDATE blog_topic SET post_count =
+            COALESCE((SELECT COUNT(*) FROM blog_post, json_each(blog_post.topic_ids) WHERE CAST(json_each.value AS INTEGER) = blog_topic.id AND blog_post.is_deleted = 0 AND blog_post.status = 1), 0) +
+            COALESCE((SELECT COUNT(*) FROM blog_circle_post, json_each(blog_circle_post.topic_ids) WHERE CAST(json_each.value AS INTEGER) = blog_topic.id AND blog_circle_post.is_deleted = 0 AND blog_circle_post.status = 1), 0)
+    </update>
+
+    <!-- H2 has no JSON_CONTAINS/json_each. Numeric array boundaries avoid substring matches. -->
+    <sql id="h2ActiveCount">
+        (SELECT COUNT(*) FROM blog_post p
+            WHERE p.is_deleted = 0 AND p.status = 1
+              AND REGEXP_LIKE(p.topic_ids, CONCAT('(^|[^0-9])', blog_topic.id, '([^0-9]|$)'))) +
+        (SELECT COUNT(*) FROM blog_circle_post c
+            WHERE c.is_deleted = 0 AND c.status = 1
+              AND REGEXP_LIKE(c.topic_ids, CONCAT('(^|[^0-9])', blog_topic.id, '([^0-9]|$)')))
+    </sql>
+    <update id="recalculateAllTrendingScore">
+        UPDATE blog_topic SET trending_score = <include refid="h2ActiveCount"/> WHERE is_deleted = 0
+    </update>
+    <update id="recalculateAllPostCount">
+        UPDATE blog_topic SET post_count = <include refid="h2ActiveCount"/> WHERE is_deleted = 0
+    </update>
+</mapper>

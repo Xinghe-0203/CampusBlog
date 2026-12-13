@@ -2,15 +2,14 @@ package com.example.edu_project.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.example.edu_project.common.exception.BusinessException;
-import com.example.edu_project.utils.UserContext;
-import com.example.edu_project.dto.PostCreateRequest;
-import com.example.edu_project.dto.PostQueryRequest;
-import com.example.edu_project.service.BlogPostService;
+import com.example.edu_project.controller.post.BlogPostController;
+import com.example.edu_project.dto.post.PostCreateRequest;
+import com.example.edu_project.dto.post.PostQueryRequest;
+import com.example.edu_project.service.post.BlogPostService;
 import com.example.edu_project.utils.JwtUtils;
-import com.example.edu_project.utils.SecurityUtils;
-import com.example.edu_project.vo.PostDetailResponse;
-import com.example.edu_project.vo.PostListResponse;
+import com.example.edu_project.utils.UserContext;
+import com.example.edu_project.vo.post.PostDetailResponse;
+import com.example.edu_project.vo.post.PostListResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,9 +24,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.Collections;
 
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * BlogPostController 单元测试

@@ -3,12 +3,13 @@ package com.example.edu_project.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.edu_project.common.exception.BusinessException;
-
-import com.example.edu_project.service.BlogLikeService;
+import com.example.edu_project.controller.post.BlogLikeController;
+import com.example.edu_project.service.social.BlogLikeService;
 import com.example.edu_project.utils.JwtUtils;
-import com.example.edu_project.vo.LikeItemVO;
-import com.example.edu_project.vo.LikeResultVO;
-import com.example.edu_project.vo.LikeStatusVO;
+import com.example.edu_project.utils.UserContext;
+import com.example.edu_project.vo.post.LikeItemVO;
+import com.example.edu_project.vo.post.LikeResultVO;
+import com.example.edu_project.vo.post.LikeStatusVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,18 +17,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * BlogLikeController 单元测试
@@ -60,12 +60,7 @@ class BlogLikeControllerTest {
 
     private void mockJwtForAuthenticatedUser(Long userId, String role) {
         when(jwtUtils.extractTokenFromRequest(any())).thenReturn("mock-jwt-token");
-        when(jwtUtils.isRefreshToken(anyString())).thenReturn(false);
-        when(jwtUtils.isTokenExpired(anyString())).thenReturn(false);
-        when(jwtUtils.isTokenRevoked(anyString())).thenReturn(false);
-        when(jwtUtils.getUserIdFromToken(anyString())).thenReturn(userId);
-        when(jwtUtils.getUsernameFromToken(anyString())).thenReturn("testuser");
-        when(jwtUtils.getRoleFromToken(anyString())).thenReturn(role);
+        when(jwtUtils.authenticate(anyString())).thenReturn(new UserContext(userId, role));
     }
 
     private void mockJwtForAnonymous() {

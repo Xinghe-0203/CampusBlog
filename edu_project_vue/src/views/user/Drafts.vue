@@ -1,26 +1,92 @@
 <template>
   <div class="drafts-page">
     <button class="back-btn" @click="router.back()">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+      >
+        <polyline points="15 18 9 12 15 6" />
+      </svg>
       返回
     </button>
     <div class="page-header">
       <h1>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="header-icon"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <svg
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          class="header-icon"
+        >
+          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+          <polyline points="14 2 14 8 20 8" />
+        </svg>
         我的草稿
       </h1>
       <div class="header-actions">
         <span class="page-count">{{ total }} 篇</span>
         <div class="view-toggle">
-          <button class="toggle-btn" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'" title="列表视图">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <button
+            class="toggle-btn"
+            :class="{ active: viewMode === 'list' }"
+            @click="viewMode = 'list'"
+            title="列表视图"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <line x1="8" y1="6" x2="21" y2="6" />
+              <line x1="8" y1="12" x2="21" y2="12" />
+              <line x1="8" y1="18" x2="21" y2="18" />
+              <line x1="3" y1="6" x2="3.01" y2="6" />
+              <line x1="3" y1="12" x2="3.01" y2="12" />
+              <line x1="3" y1="18" x2="3.01" y2="18" />
+            </svg>
           </button>
-          <button class="toggle-btn" :class="{ active: viewMode === 'grid' }" @click="viewMode = 'grid'" title="网格视图">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <button
+            class="toggle-btn"
+            :class="{ active: viewMode === 'grid' }"
+            @click="viewMode = 'grid'"
+            title="网格视图"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <rect x="3" y="3" width="7" height="7" />
+              <rect x="14" y="3" width="7" height="7" />
+              <rect x="14" y="14" width="7" height="7" />
+              <rect x="3" y="14" width="7" height="7" />
+            </svg>
           </button>
         </div>
         <router-link to="/post-edit" class="btn btn-primary btn-sm">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
           写文章
         </router-link>
       </div>
@@ -41,7 +107,18 @@
     </div>
 
     <div v-else-if="drafts.length === 0" class="empty-state card">
-      <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" class="empty-icon"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <svg
+        width="64"
+        height="64"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1"
+        class="empty-icon"
+      >
+        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+        <polyline points="14 2 14 8 20 8" />
+      </svg>
       <p class="empty-title">没有草稿</p>
       <p class="empty-text">开始写你的第一篇文章吧</p>
       <router-link to="/post-edit" class="btn btn-primary">写文章</router-link>
@@ -53,17 +130,49 @@
           <h3 class="draft-title">{{ draft.title || '无标题' }}</h3>
           <p class="draft-excerpt">{{ truncateText(draft.summary || draft.content, 120) }}</p>
           <div class="draft-meta">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
             最后编辑于 {{ formatRelativeTime(draft.updateTime || draft.createTime || '') }}
           </div>
         </div>
         <div class="draft-card-actions">
           <router-link :to="`/post-edit?draft=${draft.draftId}`" class="btn btn-sm btn-primary">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+            </svg>
             继续编辑
           </router-link>
           <button class="btn btn-sm btn-ghost" @click="confirmDeleteDraft(draft)">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <polyline points="3 6 5 6 21 6" />
+              <path
+                d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
+              />
+            </svg>
             删除
           </button>
         </div>
@@ -72,9 +181,44 @@
 
     <div v-if="totalPages > 1" class="pagination-section">
       <div class="pagination">
-        <button class="pagination-btn" :disabled="page <= 1" @click="page--; fetchDrafts()">上一页</button>
-        <button v-for="p in totalPages" :key="p" class="pagination-btn" :class="{ active: p === page }" @click="page = p; fetchDrafts()">{{ p }}</button>
-        <button class="pagination-btn" :disabled="page >= totalPages" @click="page++; fetchDrafts()">下一页</button>
+        <button
+          class="pagination-btn"
+          :disabled="page <= 1"
+          @click="
+            () => {
+              page--
+              fetchDrafts()
+            }
+          "
+        >
+          上一页
+        </button>
+        <button
+          v-for="p in totalPages"
+          :key="p"
+          class="pagination-btn"
+          :class="{ active: p === page }"
+          @click="
+            () => {
+              page = p
+              fetchDrafts()
+            }
+          "
+        >
+          {{ p }}
+        </button>
+        <button
+          class="pagination-btn"
+          :disabled="page >= totalPages"
+          @click="
+            () => {
+              page++
+              fetchDrafts()
+            }
+          "
+        >
+          下一页
+        </button>
       </div>
       <span class="pagination-info">共 {{ total }} 篇草稿</span>
     </div>
@@ -83,7 +227,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { postApi } from '../../api/post'
@@ -96,16 +240,16 @@ const router = useRouter()
 
 const logger = useLogger('Drafts')
 const { confirm, ConfirmDialog } = useConfirm()
-const drafts = ref([])
+const drafts = ref<any[]>([])
 const loading = ref(false)
 const error = ref('')
 const page = ref(1)
 const total = ref(0)
 const totalPages = ref(1)
 const pageSize = 10
-const viewMode = ref('list')
+const viewMode = ref<string>('list')
 
-async function confirmDeleteDraft(draft) {
+async function confirmDeleteDraft(draft: any) {
   const ok = await confirm(`确定要删除「${draft.title || '无标题'}」吗？`, '删除草稿')
   if (ok) deleteDraft(draft.draftId)
 }
@@ -119,7 +263,7 @@ async function fetchDrafts() {
     drafts.value = data.records || []
     total.value = data.total || 0
     totalPages.value = data.pages || 1
-  } catch (err) {
+  } catch (err: any) {
     logger.error('Failed to fetch drafts', { error: err.message })
     error.value = '加载草稿失败'
   } finally {
@@ -127,17 +271,17 @@ async function fetchDrafts() {
   }
 }
 
-async function deleteDraft(draftId) {
+async function deleteDraft(draftId: number | string) {
   try {
     await postApi.deleteDraft(draftId)
-    drafts.value = drafts.value.filter(d => d.draftId !== draftId)
+    drafts.value = drafts.value.filter((d) => d.draftId !== draftId)
     total.value = Math.max(0, total.value - 1)
     toast.success('草稿已删除')
     if (drafts.value.length === 0 && page.value > 1) {
       page.value--
       fetchDrafts()
     }
-  } catch (err) {
+  } catch (err: any) {
     logger.error('Failed to delete draft', { error: err.message })
     toast.error('删除失败')
   }
@@ -312,7 +456,7 @@ onMounted(() => {
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
   pointer-events: none;
 }
 
@@ -342,6 +486,7 @@ onMounted(() => {
   margin-bottom: 10px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }

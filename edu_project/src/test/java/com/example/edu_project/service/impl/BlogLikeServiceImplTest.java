@@ -1,25 +1,23 @@
 package com.example.edu_project.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.example.edu_project.common.exception.BusinessException;
 import com.example.edu_project.entity.BlogLike;
 import com.example.edu_project.entity.BlogPost;
 import com.example.edu_project.mapper.BlogLikeMapper;
 import com.example.edu_project.mapper.BlogPostMapper;
-import com.example.edu_project.service.BlogLikeService;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.example.edu_project.service.BlogPostService;
-import com.example.edu_project.vo.LikeItemVO;
-import com.example.edu_project.vo.LikeResultVO;
-import com.example.edu_project.vo.LikeStatusVO;
+import com.example.edu_project.service.social.BlogLikeService;
+import com.example.edu_project.vo.post.LikeItemVO;
+import com.example.edu_project.vo.post.LikeResultVO;
+import com.example.edu_project.vo.post.LikeStatusVO;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.*;

@@ -1,832 +1,460 @@
-<template>
-  <nav class="navbar" :class="{ scrolled: isScrolled }">
-    <div class="navbar-container">
-      <!-- Logo -->
-      <router-link to="/" class="navbar-brand">
-        <span class="brand-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
-            <path d="M10 2v8l3-2 3 2V2"/>
-          </svg>
-        </span>
-        <span class="brand-text">校园博客</span>
-      </router-link>
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { useUserStore } from '@/stores/user'
+import type { CampusAppearance } from '@/composables/useCampusAppearance'
+import CampusAppearancePanel from './CampusAppearance.vue'
+import CampusSearch from './CampusSearch.vue'
 
-      <!-- 搜索框 -->
-      <div class="navbar-search hide-mobile">
-        <input
-          v-model="searchQuery"
-          type="text"
-          placeholder="搜索文章..."
-          @keyup.enter="handleSearch"
-        />
-        <button class="search-btn" @click="handleSearch">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"/>
-            <path d="m21 21-4.35-4.35"/>
-          </svg>
-        </button>
-      </div>
-
-      <!-- 导航链接 -->
-      <div class="navbar-nav">
-        <router-link to="/" class="nav-link" :class="{ active: $route.path === '/' }">
-          首页
-        </router-link>
-        <router-link to="/circle" class="nav-link" :class="{ active: $route.path.startsWith('/circle') }">
-          校友圈
-        </router-link>
-        <router-link to="/trending" class="nav-link" :class="{ active: $route.path === '/trending' }">
-          热搜
-        </router-link>
-      </div>
-
-      <!-- 用户区域 -->
-      <div class="navbar-user">
-        <template v-if="userStore.isLoggedIn">
-          <!-- 发布按钮 -->
-          <router-link to="/post-edit" class="btn btn-primary btn-sm hide-mobile">
-            写文章
-          </router-link>
-          
-          <!-- 通知图标 -->
-          <router-link to="/notifications" class="notification-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-            </svg>
-            <span v-if="userStore.unreadNotifications > 0" class="notification-badge">
-              {{ userStore.unreadNotifications > 99 ? '99+' : userStore.unreadNotifications }}
-            </span>
-          </router-link>
-
-          <!-- 主题切换 -->
-          <button class="theme-toggle" @click="themeStore.toggleTheme" :title="themeStore.isDarkMode ? '切换亮色模式' : '切换暗色模式'">
-            <svg v-if="!themeStore.isDarkMode" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-            </svg>
-            <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-            </svg>
-          </button>
-
-          <!-- 用户下拉菜单 -->
-          <div class="user-dropdown" @mouseenter="openDropdown" @mouseleave="scheduleClose">
-            <img 
-              :src="userStore.avatar || '/default-avatar.png'" 
-              :alt="userStore.nickname"
-              class="user-avatar"
-            />
-            <svg class="dropdown-arrow" :class="{ open: isDropdownOpen }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="6 9 12 15 18 9"/>
-            </svg>
-            
-            <!-- 下拉菜单 -->
-            <transition name="dropdown">
-              <div v-if="isDropdownOpen" class="dropdown-menu" @mouseenter="openDropdown" @mouseleave="scheduleClose">
-                <div class="dropdown-header">
-                  <img 
-                    :src="userStore.avatar || '/default-avatar.png'" 
-                    :alt="userStore.nickname"
-                    class="dropdown-avatar"
-                  />
-                  <div class="dropdown-user-info">
-                    <div class="dropdown-username">{{ userStore.nickname }}</div>
-                    <div class="dropdown-email">{{ userStore.user?.email }}</div>
-                  </div>
-                </div>
-                <div class="dropdown-divider"></div>
-                <router-link to="/profile" class="dropdown-item" @click="closeDropdown">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                    <circle cx="12" cy="7" r="4"/>
-                  </svg>
-                  我的主页
-                </router-link>
-                <router-link to="/drafts" class="dropdown-item" @click="closeDropdown">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                    <polyline points="14 2 14 8 20 8"/>
-                    <line x1="16" y1="13" x2="8" y2="13"/>
-                    <line x1="16" y1="17" x2="8" y2="17"/>
-                  </svg>
-                  我的草稿
-                </router-link>
-                <router-link to="/collections" class="dropdown-item" @click="closeDropdown">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
-                  </svg>
-                  我的收藏
-                </router-link>
-                <router-link to="/my-reports" class="dropdown-item" @click="closeDropdown">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="16" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="8" r="1"/>
-                  </svg>
-                  我的举报
-                </router-link>
-                <router-link to="/messages" class="dropdown-item" @click="closeDropdown">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                  </svg>
-                  私信
-                  <span v-if="userStore.unreadMessages > 0" class="dropdown-badge">
-                    {{ userStore.unreadMessages > 99 ? '99+' : userStore.unreadMessages }}
-                  </span>
-                </router-link>
-                <div class="dropdown-divider"></div>
-                <router-link v-if="userStore.isAdmin" to="/admin" class="dropdown-item" @click="closeDropdown">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="3" width="7" height="7"/>
-                    <rect x="14" y="3" width="7" height="7"/>
-                    <rect x="14" y="14" width="7" height="7"/>
-                    <rect x="3" y="14" width="7" height="7"/>
-                  </svg>
-                  管理后台
-                </router-link>
-                <button class="dropdown-item danger" @click="handleLogout">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                    <polyline points="16 17 21 12 16 7"/>
-                    <line x1="21" y1="12" x2="9" y2="12"/>
-                  </svg>
-                  退出登录
-                </button>
-              </div>
-            </transition>
-          </div>
-        </template>
-
-        <template v-else>
-          <router-link to="/login" class="btn btn-ghost btn-sm">登录</router-link>
-          <router-link to="/register" class="btn btn-primary btn-sm">注册</router-link>
-        </template>
-      </div>
-
-      <!-- 移动端菜单按钮 -->
-      <button class="mobile-menu-btn hide-desktop" @click="toggleMobileMenu">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="3" y1="12" x2="21" y2="12"/>
-          <line x1="3" y1="6" x2="21" y2="6"/>
-          <line x1="3" y1="18" x2="21" y2="18"/>
-        </svg>
-      </button>
-    </div>
-
-    <!-- 移动端菜单 -->
-    <transition name="mobile-menu">
-      <div v-if="isMobileMenuOpen" class="mobile-menu" @click.self="closeMobileMenu">
-        <div class="mobile-search">
-          <input
-            v-model="searchQuery"
-            type="text"
-            placeholder="搜索文章..."
-            @keyup.enter="handleSearch"
-          />
-        </div>
-        <router-link to="/" class="mobile-nav-link" @click="closeMobileMenu">首页</router-link>
-        <router-link to="/circle" class="mobile-nav-link" @click="closeMobileMenu">校友圈</router-link>
-        <router-link to="/trending" class="mobile-nav-link" @click="closeMobileMenu">热搜</router-link>
-        <template v-if="userStore.isLoggedIn">
-          <router-link to="/post-edit" class="mobile-nav-link" @click="closeMobileMenu">写文章</router-link>
-          <router-link to="/notifications" class="mobile-nav-link" @click="closeMobileMenu">
-            消息通知
-            <span v-if="userStore.unreadNotifications > 0" class="mobile-badge">
-              {{ userStore.unreadNotifications > 99 ? '99+' : userStore.unreadNotifications }}
-            </span>
-          </router-link>
-          <router-link to="/messages" class="mobile-nav-link" @click="closeMobileMenu">
-            私信
-            <span v-if="userStore.unreadMessages > 0" class="mobile-badge">
-              {{ userStore.unreadMessages > 99 ? '99+' : userStore.unreadMessages }}
-            </span>
-          </router-link>
-          <button class="mobile-nav-link danger" @click="handleLogout">退出登录</button>
-        </template>
-        <template v-else>
-          <router-link to="/login" class="mobile-nav-link" @click="closeMobileMenu">登录</router-link>
-          <router-link to="/register" class="mobile-nav-link" @click="closeMobileMenu">注册</router-link>
-        </template>
-      </div>
-    </transition>
-  </nav>
-</template>
-
-<script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { useUserStore } from '../../stores/user'
-import { useThemeStore } from '../../stores/theme'
-
+defineProps<{ appearance: CampusAppearance }>()
+const emit = defineEmits<{ changeAppearance: [value: Partial<CampusAppearance>] }>()
+const user = useUserStore()
 const router = useRouter()
-const userStore = useUserStore()
-const themeStore = useThemeStore()
+const route = useRoute()
+const links = [
+  { to: '/', label: '首页' },
+  { to: '/circle', label: '校园动态' },
+  { to: '/trending', label: '热搜' }
+]
+const memberLinks = computed(() => [
+  { to: '/profile', label: '我的主页' },
+  { to: '/drafts', label: '我的草稿' },
+  { to: '/collections', label: '我的收藏' },
+  { to: '/my-reports', label: '我的举报' },
+  { to: '/notifications', label: '消息通知', count: user.unreadNotifications },
+  { to: '/messages', label: '私信', count: user.unreadMessages },
+  ...(user.isAdmin ? [{ to: '/admin', label: '管理后台' }] : [])
+])
+const guestLinks = [
+  { to: '/login', label: '登录' },
+  { to: '/register', label: '注册' }
+]
 
-const searchQuery = ref('')
-const isScrolled = ref(false)
-const isDropdownOpen = ref(false)
-const isMobileMenuOpen = ref(false)
-
-// 滚动处理
-let scrollTimer = null
-const handleScroll = () => {
-  if (scrollTimer) return
-  scrollTimer = setTimeout(() => {
-    isScrolled.value = window.scrollY > 10
-    scrollTimer = null
-  }, 100)
+const dialog = ref<HTMLDialogElement>()
+const panel = ref<'menu' | 'account' | 'appearance'>()
+const title = computed(() =>
+  panel.value === 'appearance' ? '外观设置' : panel.value === 'account' ? '我的账户' : '校园导航'
+)
+function openPanel(value: NonNullable<typeof panel.value>) {
+  panel.value = value
+  dialog.value?.showModal()
 }
-
-// 搜索处理
-const handleSearch = () => {
-  if (searchQuery.value.trim()) {
-    router.push({ path: '/search', query: { q: searchQuery.value.trim() } })
-    searchQuery.value = ''
-    closeMobileMenu()
-  }
+function closePanel() {
+  dialog.value?.close()
+  panel.value = undefined
 }
-
-// 下拉菜单
-let dropdownCloseTimer = null
-const toggleDropdown = () => {
-  isDropdownOpen.value = !isDropdownOpen.value
+async function logout() {
+  closePanel()
+  await user.logout()
+  void router.push('/')
 }
-
-const openDropdown = () => {
-  if (dropdownCloseTimer) { clearTimeout(dropdownCloseTimer); dropdownCloseTimer = null }
-  isDropdownOpen.value = true
+watch(() => route.fullPath, closePanel)
+let timer: ReturnType<typeof setInterval> | undefined
+function scheduleUnread() {
+  clearInterval(timer)
+  if (!user.isLoggedIn || document.hidden) return
+  const refresh = () =>
+    user.fetchUnreadCounts().catch(() => {
+      // Polling must not interrupt navigation when temporarily offline.
+    })
+  void refresh()
+  timer = setInterval(refresh, 30000)
 }
-
-const scheduleClose = () => {
-  dropdownCloseTimer = setTimeout(() => { isDropdownOpen.value = false }, 300)
-}
-
-const closeDropdown = () => {
-  isDropdownOpen.value = false
-}
-
-// 移动端菜单
-const toggleMobileMenu = () => {
-  isMobileMenuOpen.value = !isMobileMenuOpen.value
-  document.body.style.overflow = isMobileMenuOpen.value ? 'hidden' : ''
-}
-
-const closeMobileMenu = () => {
-  isMobileMenuOpen.value = false
-  document.body.style.overflow = ''
-}
-
-// 退出登录
-const handleLogout = async () => {
-  await userStore.logout()
-  closeDropdown()
-  closeMobileMenu()
-  router.push('/')
-}
-
-// 点击外部关闭下拉菜单
-const handleClickOutside = (event) => {
-  if (!event.target.closest('.user-dropdown')) {
-    isDropdownOpen.value = false
-  }
-}
-
-// 点击外部关闭移动端菜单
-const handleDocumentClick = (event) => {
-  if (isMobileMenuOpen.value && !event.target.closest('.navbar') && !event.target.closest('.mobile-menu')) {
-    closeMobileMenu()
-  }
-}
-
-let notificationTimer = null
-
-const fetchNotifications = async () => {
-  if (!userStore.isLoggedIn) return
-  try {
-    await userStore.fetchUnreadCounts()
-  } catch {}
-}
-
+watch(() => user.isLoggedIn, scheduleUnread)
 onMounted(() => {
-  window.addEventListener('scroll', handleScroll)
-  document.addEventListener('click', handleClickOutside)
-  document.addEventListener('click', handleDocumentClick)
-  fetchNotifications()
-  notificationTimer = setInterval(fetchNotifications, 30000)
+  document.addEventListener('visibilitychange', scheduleUnread)
+  scheduleUnread()
 })
-
 onUnmounted(() => {
-  if (scrollTimer) clearTimeout(scrollTimer)
-  if (notificationTimer) clearInterval(notificationTimer)
-  if (isMobileMenuOpen.value) document.body.style.overflow = ''
-  window.removeEventListener('scroll', handleScroll)
-  document.removeEventListener('click', handleClickOutside)
-  document.removeEventListener('click', handleDocumentClick)
+  document.removeEventListener('visibilitychange', scheduleUnread)
+  clearInterval(timer)
 })
 </script>
 
+<template>
+  <nav class="campus-nav" aria-label="主导航">
+    <router-link to="/" class="brand" aria-label="校园圈首页">
+      <svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path
+          d="M26 14a11 11 0 0 1-13 13l-8 1.5 1.8-7A11 11 0 0 1 18 5"
+          stroke="currentColor"
+          stroke-width="2.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <path
+          d="M14 11 29 3l-6 16-3-6-6-2Z"
+          fill="currentColor"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <span>校园圈</span>
+    </router-link>
+    <div class="desktop links">
+      <router-link
+        v-for="link in links"
+        :key="link.to"
+        :to="link.to"
+        :class="{ current: link.to === '/circle' && route.path.startsWith('/circle/') }"
+      >
+        {{ link.label }}
+      </router-link>
+    </div>
+    <CampusSearch class="desktop search" />
+    <div class="utilities">
+      <button
+        class="icon"
+        aria-label="外观设置"
+        title="外观设置"
+        aria-haspopup="dialog"
+        @click="openPanel('appearance')"
+      >
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M3 7h4m6 0h8M3 17h8m6 0h4" />
+          <circle cx="10" cy="7" r="3" />
+          <circle cx="14" cy="17" r="3" />
+        </svg>
+      </button>
+      <template v-if="user.isLoggedIn">
+        <router-link to="/post-edit" class="primary desktop">写文章</router-link>
+        <router-link to="/notifications" class="icon desktop" aria-label="消息通知">
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            fill="none"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M6 9a6 6 0 0 1 12 0c0 6 3 6 3 9H3c0-3 3-3 3-9M10 21a3 3 0 0 0 4 0" />
+          </svg>
+          <small v-if="user.unreadNotifications">{{
+            Math.min(99, user.unreadNotifications)
+          }}</small>
+        </router-link>
+        <button
+          class="icon desktop"
+          aria-label="我的账户"
+          aria-haspopup="dialog"
+          @click="openPanel('account')"
+        >
+          <img :src="user.avatar || '/default-avatar.png'" alt="" />
+          <small v-if="user.unreadMessages">{{ Math.min(99, user.unreadMessages) }}</small>
+        </button>
+      </template>
+      <template v-else>
+        <router-link class="login" to="/login">登录</router-link>
+        <router-link class="primary desktop" to="/register">注册</router-link>
+      </template>
+      <button
+        class="icon mobile"
+        aria-label="打开菜单"
+        aria-haspopup="dialog"
+        :aria-expanded="panel === 'menu'"
+        @click="openPanel('menu')"
+      >
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          fill="none"
+          stroke-width="2"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+        <small v-if="user.isLoggedIn && (user.unreadNotifications || user.unreadMessages)">{{
+          Math.min(99, user.unreadNotifications + user.unreadMessages)
+        }}</small>
+      </button>
+    </div>
+  </nav>
+  <dialog
+    ref="dialog"
+    aria-labelledby="nav-panel-title"
+    class="campus-dialog"
+    @close="panel = undefined"
+    @click.self="closePanel"
+  >
+    <div class="panel">
+      <div class="panel-header">
+        <h2 id="nav-panel-title">{{ title }}</h2>
+        <button class="icon" aria-label="关闭" @click="closePanel">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M5 5l14 14M19 5 5 19" />
+          </svg>
+        </button>
+      </div>
+      <CampusAppearancePanel
+        v-if="panel === 'appearance'"
+        :appearance="appearance"
+        @change="emit('changeAppearance', $event)"
+      />
+      <template v-else-if="panel">
+        <template v-if="panel === 'menu'">
+          <CampusSearch @submitted="closePanel" />
+          <div class="mobile-links">
+            <router-link v-for="link in links" :key="link.to" :to="link.to" @click="closePanel">{{
+              link.label
+            }}</router-link>
+          </div>
+        </template>
+        <template v-if="user.isLoggedIn">
+          <div class="account">
+            <img :src="user.avatar || '/default-avatar.png'" alt="" />
+            <div>
+              {{ user.nickname }}
+              <p>{{ user.user?.email }}</p>
+            </div>
+          </div>
+          <router-link to="/post-edit" class="primary" @click="closePanel">写文章</router-link>
+          <div class="account-links">
+            <router-link
+              v-for="link in memberLinks"
+              :key="link.to"
+              :to="link.to"
+              @click="closePanel"
+            >
+              {{ link.label }}
+              <span v-if="'count' in link && link.count">{{ link.count }}</span>
+            </router-link>
+          </div>
+          <button class="logout" @click="logout">退出登录</button>
+        </template>
+        <div v-else class="account-links">
+          <router-link
+            v-for="link in guestLinks"
+            :key="link.to"
+            :to="link.to"
+            @click="closePanel"
+            >{{ link.label }}</router-link
+          >
+        </div>
+      </template>
+    </div>
+  </dialog>
+</template>
+
 <style scoped>
-.navbar {
+.campus-nav,
+.brand,
+.links,
+.utilities,
+.mobile-links,
+.icon,
+.panel-header,
+.account {
+  display: flex;
+  align-items: center;
+}
+.campus-nav {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--navbar-height);
-  background: var(--navbar-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border-bottom: 1px solid var(--glass-border);
-  z-index: 1000;
-  transition: all var(--transition-slow);
-}
-
-.navbar.scrolled {
-  box-shadow: var(--shadow-md);
-  background: var(--glass-hover);
-}
-
-.navbar-container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 var(--spacing-lg);
-  height: 100%;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-lg);
-}
-
-.navbar-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  text-decoration: none;
-  transition: all var(--transition);
-}
-
-.navbar-brand:hover {
-  transform: scale(1.02);
-}
-
-.brand-icon {
-  display: flex;
-  align-items: center;
-  transition: transform var(--transition-spring);
-}
-
-.navbar-brand:hover .brand-icon {
-  transform: rotate(-5deg) scale(1.1);
-}
-
-.navbar-search {
-  flex: 1;
-  max-width: 400px;
-  position: relative;
-}
-
-.navbar-search input {
-  width: 100%;
-  padding: 0.5rem 1rem;
-  padding-right: 2.5rem;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-full);
-  font-size: 0.875rem;
-  color: var(--text-primary);
-  transition: all var(--transition);
-  box-shadow: var(--glass-shadow);
-}
-
-.navbar-search input:hover {
-  border-color: var(--text-muted);
-}
-
-.navbar-search input:focus {
-  outline: none;
-  border-color: var(--primary);
-  background: var(--glass-hover);
-  box-shadow: 0 0 0 3px var(--primary-light), var(--glass-shadow);
-}
-
-.navbar-search input::placeholder {
-  color: var(--text-muted);
-}
-
-.search-btn {
-  position: absolute;
-  right: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 0.25rem;
-  border-radius: var(--radius);
-  transition: all var(--transition);
-}
-
-.search-btn:hover {
-  color: var(--primary);
-  background: var(--primary-light);
-}
-
-.navbar-nav {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-.nav-link {
-  padding: 0.5rem 1rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-  text-decoration: none;
-  border-radius: var(--radius);
-  transition: all var(--transition);
-  position: relative;
-}
-
-.nav-link::after {
-  content: '';
-  position: absolute;
-  bottom: 4px;
-  left: 50%;
-  transform: translateX(-50%) scaleX(0);
-  width: 60%;
-  height: 2px;
-  background: linear-gradient(90deg, var(--primary-start), var(--primary-end));
-  border-radius: var(--radius-full);
-  transition: transform var(--transition);
-}
-
-.nav-link:hover::after,
-.nav-link.active::after {
-  transform: translateX(-50%) scaleX(1);
-}
-
-.nav-link:hover {
-  color: var(--primary);
-  background: var(--primary-light);
-}
-
-.nav-link.active {
-  color: var(--primary);
-  background: var(--primary-light);
-  font-weight: 600;
-}
-
-.navbar-user {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-}
-
-.notification-icon {
-  position: relative;
-  padding: 0.5rem;
-  color: var(--text-secondary);
-  border-radius: var(--radius);
-  transition: all var(--transition);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.notification-icon:hover {
-  color: var(--primary);
-  background: var(--primary-light);
-  transform: scale(1.05);
-}
-
-.notification-badge {
-  position: absolute;
-  top: 0;
-  right: 0;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  font-size: 0.625rem;
-  font-weight: 600;
-  color: white;
-  background: linear-gradient(135deg, var(--error), #DC2626);
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: var(--shadow-sm);
-  animation: pulse 2s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.1); }
-}
-
-.theme-toggle {
-  width: 36px;
-  height: 36px;
-  border: 1px solid transparent;
-  background: transparent;
-  border-radius: var(--radius);
-  cursor: pointer;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all var(--transition);
-}
-
-.theme-toggle:hover {
-  background: var(--primary-light);
-  color: var(--primary);
-  border-color: var(--primary-light);
-  transform: rotate(15deg);
-}
-
-.user-dropdown {
-  position: relative;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  border-radius: var(--radius-lg);
-  transition: all var(--transition);
-}
-
-.user-dropdown:hover {
-  background: var(--primary-light);
-}
-
-.user-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  object-fit: cover;
-  border: 2px solid var(--glass-border);
-  transition: all var(--transition);
-}
-
-.user-dropdown:hover .user-avatar {
-  border-color: var(--primary);
-  box-shadow: var(--shadow-glow-primary);
-}
-
-.dropdown-arrow {
-  transition: transform var(--transition);
-}
-
-.dropdown-arrow.open {
-  transform: rotate(180deg);
-}
-
-.dropdown-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 240px;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xl);
-  overflow: hidden;
-  z-index: 1001;
-}
-
-.dropdown-header {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-md);
-  background: var(--primary-light);
-}
-
-.dropdown-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  object-fit: cover;
-  border: 2px solid var(--glass-border);
-}
-
-.dropdown-user-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.dropdown-username {
-  font-weight: 600;
-  color: var(--text-primary);
+  inset: 18px 0 auto;
+  margin: auto;
+  width: min(1080px, calc(100% - clamp(28px, 9vw, 108px)));
+  min-height: 64px;
+  padding: 9px 12px 9px 24px;
+  z-index: var(--z-fixed);
+  gap: clamp(12px, 2.6vw, 38px);
+  background: var(--journal-glass);
+  border: 1px solid var(--journal-edge);
+  border-radius: calc(var(--campus-radius) * 1.5);
+  box-shadow: var(--journal-shadow);
+  -webkit-backdrop-filter: var(--campus-filter);
+  backdrop-filter: var(--campus-filter);
+  font-size: 15px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-
-.dropdown-email {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.brand {
+  gap: 9px;
+  font-size: 21px;
+  line-height: 1;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
 }
-
-.dropdown-divider {
-  height: 1px;
-  background: var(--glass-border);
-  margin: var(--spacing-xs) 0;
-}
-
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  text-decoration: none;
-  transition: all var(--transition);
-  width: 100%;
-  background: none;
-  border: none;
-  text-align: left;
-  cursor: pointer;
-}
-
-.dropdown-item:hover {
-  background: var(--primary-light);
-  color: var(--primary);
-  transform: translateX(4px);
-}
-
-.dropdown-item.danger:hover {
-  background: var(--error-light);
-  color: var(--error);
-}
-
-.dropdown-badge {
+.search {
+  flex: 1;
   margin-left: auto;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  font-size: 0.625rem;
-  font-weight: 600;
+  max-width: 230px;
+}
+.links a,
+.login,
+.mobile-links a,
+.account-links a {
+  color: var(--text-secondary);
+  padding: 9px 15px;
+  border-radius: 22px;
+}
+.links a.router-link-exact-active,
+.links a.current,
+.links a:hover,
+.icon:hover,
+.account-links a:hover {
+  color: var(--text-primary);
+  background: var(--campus-inset);
+}
+.utilities {
+  gap: 6px;
+}
+.primary {
+  border-radius: 22px;
+  padding: 9px 19px;
+  background: var(--text-primary);
+  color: var(--surface);
+  display: block;
+  text-align: center;
+}
+.primary:hover {
+  background: var(--primary);
   color: white;
-  background: linear-gradient(135deg, var(--error), #DC2626);
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
+}
+.icon {
+  position: relative;
   justify-content: center;
-}
-
-.mobile-menu-btn {
-  background: none;
-  border: 1px solid transparent;
+  width: 42px;
+  height: 42px;
   color: var(--text-primary);
-  cursor: pointer;
-  padding: 0.5rem;
-  border-radius: var(--radius);
-  transition: all var(--transition);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: 50%;
 }
-
-.mobile-menu-btn:hover {
-  background: var(--primary-light);
-  color: var(--primary);
-  border-color: var(--primary-light);
+img {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
 }
-
-.mobile-menu {
-  position: fixed;
-  top: var(--navbar-height);
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  padding: var(--spacing-md);
-  overflow-y: auto;
-  z-index: 999;
-  border-top: 1px solid var(--glass-border);
+small {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  font-size: 11px;
+  background: #c6273e;
+  border-radius: 20px;
+  padding: 1px 5px;
+  color: white;
 }
-
-.mobile-search {
-  margin-bottom: var(--spacing-md);
+.mobile {
+  display: none;
 }
-
-.mobile-search input {
-  width: 100%;
-  padding: 0.75rem 1rem;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  font-size: 1rem;
+.campus-dialog {
+  margin: auto;
+  width: min(380px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  overscroll-behavior: contain;
+  background: var(--campus-nav);
   color: var(--text-primary);
-  transition: all var(--transition);
-  box-shadow: var(--glass-shadow);
+  border: 1px solid var(--journal-edge);
+  box-shadow: var(--campus-shadow);
+  border-radius: var(--campus-radius);
+  -webkit-backdrop-filter: var(--campus-filter);
+  backdrop-filter: var(--campus-filter);
 }
-
-.mobile-search input:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-light), var(--glass-shadow);
+.campus-dialog::backdrop {
+  background: rgb(12 25 47 / 24%);
 }
-
-.mobile-nav-link {
-  display: flex;
-  align-items: center;
+.panel {
+  padding: 12px 20px 20px;
+}
+.panel-header {
   justify-content: space-between;
-  padding: var(--spacing-md);
-  font-size: 1rem;
-  color: var(--text-primary);
-  text-decoration: none;
-  border-bottom: 1px solid var(--glass-border);
-  background: none;
-  width: 100%;
-  border-left: none;
-  border-right: none;
-  border-top: none;
-  cursor: pointer;
-  text-align: left;
-  transition: all var(--transition);
-  border-radius: var(--radius);
+  margin-bottom: 12px;
 }
-
-.mobile-nav-link:hover {
-  background: var(--primary-light);
-  color: var(--primary);
-  transform: translateX(4px);
+.panel-header h2 {
+  font-size: 19px;
 }
-
-.mobile-nav-link.danger {
-  color: var(--error);
+.mobile-links {
+  justify-content: space-between;
+  margin: 16px 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-light);
 }
-
-.mobile-nav-link.danger:hover {
-  background: var(--error-light);
+.mobile-links a {
+  padding: 10px 12px;
 }
-
-.mobile-badge {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: white;
-  background: linear-gradient(135deg, var(--error), #DC2626);
-  border-radius: var(--radius-full);
+.account {
+  gap: 12px;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  margin-bottom: 18px;
+}
+.account p {
+  font-size: 13px;
+}
+.account-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 12px;
+}
+.account-links a {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
+  padding-inline: 6px;
+  min-height: 44px;
+  background: var(--campus-inset);
+  font-size: 15px;
 }
-
-.dropdown-enter-active,
-.dropdown-leave-active {
-  transition: all 0.2s ease;
+.account-links span {
+  color: var(--primary);
 }
-
-.dropdown-enter-from,
-.dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-10px);
+.logout {
+  color: var(--error);
+  margin-top: 12px;
+  min-height: 42px;
+  width: 100%;
 }
-
-.mobile-menu-enter-active,
-.mobile-menu-leave-active {
-  transition: all 0.3s ease;
-}
-
-.mobile-menu-enter-from,
-.mobile-menu-leave-to {
-  opacity: 0;
-  transform: translateY(-20px);
-}
-
-@media (max-width: 768px) {
-  .navbar-container {
-    padding: 0 var(--spacing-md);
-  }
-  
-  .navbar-nav {
+@media (max-width: 920px) {
+  .desktop {
     display: none;
   }
-}
-
-@media (max-width: 480px) {
-  .navbar-brand .brand-text {
-    font-size: 1rem;
+  .mobile {
+    display: flex;
+  }
+  .utilities {
+    margin-left: auto;
+    gap: 2px;
+  }
+  .campus-nav {
+    inset: 12px 0 auto;
+    padding: 6px 6px 6px 15px;
+    min-height: 56px;
+    gap: 4px;
+  }
+  .brand {
+    font-size: 18px;
+    gap: 6px;
+  }
+  .brand svg {
+    width: 24px;
+  }
+  .login {
+    padding-inline: 8px;
   }
 }
 </style>

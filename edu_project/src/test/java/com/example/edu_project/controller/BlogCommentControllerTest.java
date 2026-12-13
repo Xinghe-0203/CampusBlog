@@ -3,12 +3,13 @@ package com.example.edu_project.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.edu_project.common.exception.BusinessException;
-import com.example.edu_project.utils.UserContext;
-import com.example.edu_project.dto.CommentCreateRequest;
-import com.example.edu_project.service.BlogCommentService;
+import com.example.edu_project.controller.post.BlogCommentController;
+import com.example.edu_project.dto.social.CommentCreateRequest;
+import com.example.edu_project.service.social.BlogCommentService;
 import com.example.edu_project.utils.JwtUtils;
-import com.example.edu_project.vo.CommentVO;
-import com.example.edu_project.vo.CommentWithPostVO;
+import com.example.edu_project.utils.UserContext;
+import com.example.edu_project.vo.post.CommentVO;
+import com.example.edu_project.vo.post.CommentWithPostVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,8 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * BlogCommentController 单元测试

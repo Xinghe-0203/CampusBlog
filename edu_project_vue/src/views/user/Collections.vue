@@ -1,441 +1,496 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { collectApi, type CollectedArticle } from '@/api/collect'
+import { circleBookmarksApi } from '@/api/circleBookmarks'
+import { requestErrorMessage } from '@/api/error'
+import { pageNumber } from '@/composables/useCampusFeed'
+import { useConfirm } from '@/composables/useConfirm'
+import { useUserStore } from '@/stores/user'
+import type { CirclePost } from '@/types'
+import { formatRelativeTime, truncateText } from '@/utils'
+import { toast } from '@/utils/toast'
+
+type SavedItem = {
+  id: number
+  href: string
+  title: string
+  excerpt?: string
+  author?: string
+  date: string
+}
+
+function articleRow(article: CollectedArticle): SavedItem {
+  return {
+    id: article.postId,
+    href: '/post/' + article.postId,
+    title: article.title,
+    excerpt: article.summary,
+    author: article.authorNickname,
+    date: formatRelativeTime(article.collectTime)
+  }
+}
+
+function circleRow(post: CirclePost): SavedItem {
+  const media = post.images?.length
+    ? post.images.length + ' 张图片'
+    : post.videos?.length
+      ? '视频动态'
+      : ''
+  return {
+    id: post.id,
+    href: '/circle/' + post.id,
+    title: post.content?.trim() || media || '转发的动态',
+    excerpt: [post.content?.trim() && media, post.topicNames?.map((name) => '#' + name).join(' ')]
+      .filter(Boolean)
+      .join(' · '),
+    author: post.userNickname || post.userUsername,
+    date: formatRelativeTime(post.createTime) || post.timeAgo || ''
+  }
+}
+
+const route = useRoute()
+const router = useRouter()
+const store = useUserStore()
+const { confirm, ConfirmDialog } = useConfirm()
+const circle = computed(() => route.query.tab === 'circle')
+const page = computed(() => pageNumber(route.query.page))
+const pageSize = 10
+const total = ref(0)
+const lastPage = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const items = shallowRef<SavedItem[]>([])
+const loading = ref(false)
+const error = ref('')
+const revision = ref(0)
+const removing = ref<number | null>(null)
+const grid = ref(false)
+let active: AbortSignal | undefined
+
+function location(isCircle: boolean, target = 1) {
+  return {
+    path: '/collections',
+    query: { tab: isCircle ? 'circle' : undefined, page: target > 1 ? String(target) : undefined }
+  }
+}
+
+// Never cache private lists across sessions. Aborting also stops a retry or a pending confirmation
+// from writing its result into another tab, page or user's view.
+watch(
+  [() => store.sessionVersion, () => store.userId, () => store.isLoggedIn, circle, page, revision],
+  async ([, , loggedIn, isCircle, pageNum], _, cleanup) => {
+    const controller = new AbortController()
+    const signal = controller.signal
+    active = signal
+    cleanup(() => controller.abort())
+    items.value = []
+    total.value = 0
+    error.value = ''
+    removing.value = null
+    loading.value = loggedIn
+    if (!loggedIn) return
+    try {
+      const result = isCircle
+        ? await circleBookmarksApi.list(pageNum, pageSize, signal)
+        : await collectApi.getMyCollections({ pageNum, pageSize }, signal)
+      if (signal.aborted) return
+      const { data } = result
+      if (
+        result.code !== 200 ||
+        !Array.isArray(data?.records) ||
+        !Number.isSafeInteger(data.total) ||
+        data.total < 0
+      ) {
+        throw new Error('收藏列表格式错误')
+      }
+      total.value = data.total
+      if (pageNum > lastPage.value) {
+        await router.replace(location(isCircle, lastPage.value))
+        return
+      }
+      items.value = data.records.map((item) =>
+        'postId' in item ? articleRow(item) : circleRow(item)
+      )
+    } catch (reason) {
+      if (!signal.aborted) error.value = requestErrorMessage(reason, '暂时无法加载收藏，请重试')
+    } finally {
+      if (!signal.aborted) loading.value = false
+    }
+  },
+  { immediate: true }
+)
+
+async function remove(item: SavedItem) {
+  const signal = active
+  const version = store.sessionVersion
+  const owner = store.userId
+  const stale = () =>
+    !signal ||
+    signal.aborted ||
+    !store.isLoggedIn ||
+    store.userId !== owner ||
+    store.sessionVersion !== version
+  if (stale() || removing.value !== null) return
+  removing.value = item.id
+  try {
+    const ok = await confirm(
+      '确定要从我的收藏中移除这' + (circle.value ? '条动态' : '篇文章') + '吗？',
+      '取消收藏'
+    )
+    if (!ok || stale()) return
+    if (circle.value) {
+      const result = await circleBookmarksApi.remove(item.id)
+      if (result.code !== 200 || result.data !== false) throw new Error('取消收藏失败')
+    } else {
+      // Article removal still uses a toggle. Avoid re-adding an item already removed in another tab.
+      const status = await collectApi.checkCollectStatus(item.id)
+      if (stale()) return
+      if (status.code !== 200 || typeof status.data?.collected !== 'boolean')
+        throw new Error('无法读取收藏状态')
+      if (status.data.collected) {
+        const result = await collectApi.toggleCollect(item.id)
+        if (result.code !== 200 || result.data?.action !== 'uncollect')
+          throw new Error('取消收藏失败')
+      }
+    }
+    if (stale()) return
+    toast.success('已取消收藏')
+    // Re-read to close page gaps, including when removing the last row on the last page.
+    if (items.value.length === 1 && page.value > 1)
+      await router.replace(location(circle.value, page.value - 1))
+    else revision.value++
+  } catch (reason) {
+    if (!stale()) toast.error(requestErrorMessage(reason, '未能取消收藏，请刷新后重试'))
+  } finally {
+    if (!stale()) removing.value = null
+  }
+}
+</script>
+
 <template>
-  <div class="collections-page">
-    <button class="back-btn" @click="router.back()">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-      返回
-    </button>
-    <div class="page-header">
-      <h1>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="header-icon"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-        我的收藏
-      </h1>
-      <div class="header-actions">
-        <span class="page-count">{{ total }} 篇</span>
-        <div class="view-toggle">
-          <button class="toggle-btn" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'" title="列表视图">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-          </button>
-          <button class="toggle-btn" :class="{ active: viewMode === 'grid' }" @click="viewMode = 'grid'" title="网格视图">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          </button>
-        </div>
+  <section class="collections-page" aria-labelledby="collections-title">
+    <header class="shelf-header">
+      <button class="back-btn" @click="router.back()">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+        返回
+      </button>
+      <div class="heading">
+        <h1 id="collections-title">我的收藏</h1>
+        <span class="privacy" v-if="circle">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <rect x="5" y="10" width="14" height="11" rx="3" />
+            <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3" />
+          </svg>
+          仅自己可见
+        </span>
       </div>
-    </div>
-
-    <div v-if="loading && collections.length === 0" class="skeleton-list">
-      <div v-for="n in 3" :key="n" class="skeleton-card-item">
-        <div class="skeleton skeleton-card-title"></div>
-        <div class="skeleton skeleton-card-text"></div>
-        <div class="skeleton skeleton-card-text short"></div>
-        <div class="skeleton skeleton-card-meta"></div>
+    </header>
+    <div class="shelf-tools">
+      <div class="switch" role="group" aria-label="收藏类型">
+        <button :aria-pressed="!circle" @click="circle && router.push(location(false))">
+          文章
+        </button>
+        <button :aria-pressed="circle" @click="!circle && router.push(location(true))">
+          校园圈
+        </button>
       </div>
-    </div>
-
-    <div v-else-if="error" class="error-card card">
-      <p>{{ error }}</p>
-      <button class="btn btn-sm btn-primary" @click="fetchCollections">重试</button>
-    </div>
-
-    <div v-else-if="collections.length === 0" class="empty-state card">
-      <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" class="empty-icon"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-      <p class="empty-title">还没有收藏文章</p>
-      <p class="empty-text">浏览文章，收藏感兴趣的内容</p>
-      <router-link to="/" class="btn btn-primary">去发现</router-link>
-    </div>
-
-    <div v-else :class="['collection-list', { 'grid-view': viewMode === 'grid' }]">
-      <div v-for="item in collections" :key="item.collectId" class="collection-card card">
-        <div class="collection-card-body">
-          <h3 class="collection-title">
-            <router-link :to="`/post/${item.postId}`">{{ item.title }}</router-link>
-          </h3>
-          <p v-if="item.summary" class="collection-excerpt">{{ truncateText(item.summary, 120) }}</p>
-          <div class="collection-meta">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-            收藏于 {{ formatRelativeTime(item.collectTime) }}
-          </div>
-        </div>
-        <button class="btn btn-sm btn-ghost collection-remove-btn" @click="confirmRemove(item)">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          取消收藏
+      <div class="switch modes" role="group" aria-label="显示方式">
+        <button :aria-pressed="!grid" aria-label="列表视图" title="列表视图" @click="grid = false">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13" />
+          </svg>
+        </button>
+        <button :aria-pressed="grid" aria-label="网格视图" title="网格视图" @click="grid = true">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <rect
+              v-for="(x, i) in [3, 14, 3, 14]"
+              :key="i"
+              :x="x"
+              :y="i < 2 ? 3 : 14"
+              width="7"
+              height="7"
+              rx="1.5"
+            />
+          </svg>
         </button>
       </div>
     </div>
-
-    <div v-if="totalPages > 1" class="pagination-section">
-      <div class="pagination">
-        <button class="pagination-btn" :disabled="page <= 1" @click="page--; fetchCollections()">上一页</button>
-        <button v-for="p in totalPages" :key="p" class="pagination-btn" :class="{ active: p === page }" @click="page = p; fetchCollections()">{{ p }}</button>
-        <button class="pagination-btn" :disabled="page >= totalPages" @click="page++; fetchCollections()">下一页</button>
-      </div>
-      <span class="pagination-info">共 {{ total }} 篇</span>
+    <div v-if="!store.isLoggedIn" class="shelf-state">
+      <p>登录后查看我的收藏</p>
+      <router-link
+        class="btn btn-primary"
+        :to="{ path: '/login', query: { redirect: route.fullPath } }"
+        >登录</router-link
+      >
     </div>
-
-    <ConfirmDialog />
-  </div>
+    <div v-else-if="loading" class="shelf-state" role="status">正在加载收藏…</div>
+    <div v-else-if="error" class="shelf-state" role="alert">
+      <p>{{ error }}</p>
+      <button class="btn btn-primary" @click="revision++">重试</button>
+    </div>
+    <div v-else-if="!items.length" class="shelf-state">
+      <p>{{ circle ? '还没有收藏动态' : '还没有收藏文章' }}</p>
+      <router-link :to="circle ? '/circle' : '/?view=articles'" class="btn btn-primary">{{
+        circle ? '逛逛校园圈' : '发现文章'
+      }}</router-link>
+    </div>
+    <template v-else>
+      <p role="status" class="count">{{ total }} {{ circle ? '条动态' : '篇文章' }}</p>
+      <div class="collection-list" :class="{ grid }">
+        <article v-for="item in items" :key="item.href" class="collection-card">
+          <router-link :to="item.href">
+            <h2>{{ truncateText(item.title, 150) }}</h2>
+            <p v-if="item.excerpt">{{ truncateText(item.excerpt, 120) }}</p>
+          </router-link>
+          <footer>
+            <div class="byline">
+              <span v-if="item.author">{{ item.author }}</span>
+              <span v-if="item.date">{{ circle ? '发布于' : '收藏于' }} {{ item.date }}</span>
+            </div>
+            <button class="remove-btn" :disabled="removing !== null" @click="remove(item)">
+              取消收藏
+            </button>
+          </footer>
+        </article>
+      </div>
+      <nav v-if="lastPage > 1" aria-label="收藏分页">
+        <button
+          :disabled="page === 1 || removing !== null"
+          @click="router.push(location(circle, page - 1))"
+        >
+          上一页
+        </button>
+        <span>{{ page }} / {{ lastPage }}</span>
+        <button
+          :disabled="page >= lastPage || removing !== null"
+          @click="router.push(location(circle, page + 1))"
+        >
+          下一页
+        </button>
+      </nav>
+    </template>
+    <ConfirmDialog v-if="removing !== null" />
+  </section>
 </template>
-
-<script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { collectApi } from '../../api/collect'
-import { useConfirm } from '../../composables/useConfirm'
-import { formatRelativeTime, truncateText } from '../../utils'
-import { useLogger } from '../../utils/logger'
-import { toast } from '../../utils/toast'
-
-const router = useRouter()
-const logger = useLogger('Collections')
-const { confirm, ConfirmDialog } = useConfirm()
-const collections = ref([])
-const loading = ref(false)
-const error = ref('')
-const page = ref(1)
-const total = ref(0)
-const totalPages = ref(1)
-const pageSize = 10
-const viewMode = ref('list')
-
-async function confirmRemove(item) {
-  const ok = await confirm(`确定要取消收藏「${item.title}」吗？`, '取消收藏')
-  if (ok) removeCollection(item.postId)
-}
-
-async function fetchCollections() {
-  loading.value = true
-  error.value = ''
-  try {
-    const response = await collectApi.getMyCollections({ pageNum: page.value, pageSize })
-    const data = response.data || {}
-    collections.value = data.records || []
-    total.value = data.total || 0
-    totalPages.value = data.pages || 1
-  } catch (err) {
-    logger.error('Failed to fetch collections', { error: err.message })
-    error.value = '加载收藏列表失败'
-  } finally {
-    loading.value = false
-  }
-}
-
-async function removeCollection(postId) {
-  try {
-    await collectApi.toggleCollect(postId)
-    collections.value = collections.value.filter(c => c.postId !== postId)
-    total.value = Math.max(0, total.value - 1)
-    toast.success('已取消收藏')
-    if (collections.value.length === 0 && page.value > 1) {
-      page.value--
-      fetchCollections()
-    }
-  } catch (err) {
-    logger.error('Failed to remove collection', { error: err.message })
-    toast.error('操作失败')
-  }
-}
-
-onMounted(() => {
-  fetchCollections()
-})
-</script>
-
 <style scoped>
 .collections-page {
-  max-width: 1000px;
+  width: var(--campus-width);
+  max-width: 960px;
   margin: 0 auto;
-  padding: 24px;
+  padding: 10px 0 60px;
+  color: var(--text-primary);
 }
 
+.heading,
+.shelf-tools,
+.privacy,
+.back-btn,
+.byline,
+footer,
+nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.heading {
+  gap: 16px;
+  margin: 8px 0 22px;
+}
+h1 {
+  font-size: clamp(1.75rem, 4vw, 2.25rem);
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.privacy,
+.count,
+.byline,
+.back-btn,
+nav {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+.privacy,
 .back-btn {
+  gap: 5px;
+}
+.back-btn,
+.remove-btn,
+nav button,
+.switch button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-height: 38px;
+  font: inherit;
+  color: var(--text-secondary);
+  border-radius: 999px;
+}
+
+.back-btn,
+.remove-btn {
+  font-size: 0.875rem;
+}
+.back-btn:hover,
+nav button:enabled:hover {
+  color: var(--primary);
+}
+.shelf-tools,
+footer {
+  justify-content: space-between;
+}
+.switch,
+nav button {
+  display: inline-flex;
+  background: var(--journal-glass, var(--surface));
+  box-shadow: var(--journal-shadow);
+  border: 1px solid var(--journal-edge);
+  border-radius: 999px;
+  padding: 4px;
+}
+.switch button,
+nav button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: all var(--transition);
-  width: fit-content;
-  margin-bottom: 16px;
-  box-shadow: var(--glass-shadow);
+  justify-content: center;
+  padding-inline: 18px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.modes button {
+  padding-inline: 10px;
+}
+.switch button[aria-pressed='true'] {
+  background: var(--text-primary);
+  color: var(--surface);
 }
 
-.back-btn:hover {
-  background: var(--glass-hover);
-  color: var(--primary);
-  border-color: var(--primary);
-  transform: translateY(-1px);
+.count {
+  padding: 20px 4px 10px;
+  margin: 0;
 }
-
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 24px;
-}
-
-.page-header h1 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.header-icon {
-  color: var(--primary);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.page-count {
-  font-size: 0.875rem;
-  color: var(--text-muted);
-}
-
-.view-toggle {
-  display: flex;
-  background: var(--surface);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-
-.toggle-btn {
-  padding: 6px 10px;
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all var(--transition);
-  display: flex;
-  align-items: center;
-}
-
-.toggle-btn:hover {
-  color: var(--primary);
-}
-
-.toggle-btn.active {
-  background: var(--primary-light);
-  color: var(--primary);
-}
-
-.skeleton-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.skeleton-card-item {
-  padding: 20px;
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.skeleton-card-title {
-  width: 60%;
-  height: 20px;
-  margin-bottom: 10px;
-}
-
-.skeleton-card-text {
-  width: 85%;
-  height: 14px;
-  margin-bottom: 6px;
-}
-
-.skeleton-card-text.short {
-  width: 40%;
-}
-
-.skeleton-card-meta {
-  width: 180px;
-  height: 14px;
-  margin-top: 12px;
-}
-
 .collection-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.collection-list.grid-view {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
 }
-
+.collection-list.grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+.collection-card,
+.shelf-state {
+  padding: clamp(18px, 3.5vw, 26px);
+  border-radius: var(--campus-radius, 28px);
+  background: var(--journal-paper, var(--surface));
+  border: 1px solid var(--journal-edge);
+  box-shadow: var(--journal-shadow);
+  overflow-wrap: anywhere;
+}
 .collection-card {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px;
-  gap: 16px;
-  transition: all var(--transition-slow);
-  border-radius: var(--radius-lg);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border-wet);
-  box-shadow: var(--glass-shadow-wet);
-  position: relative;
-  overflow: hidden;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 12px;
 }
-
-.collection-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
-  pointer-events: none;
-}
-
-.collection-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md), var(--glass-shadow-wet);
-}
-
-.collection-card-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.collection-title {
-  font-size: 1rem;
-  font-weight: 600;
-  margin-bottom: 6px;
-  line-height: 1.4;
-}
-
-.collection-title a {
-  color: var(--text-primary);
+.collection-card a {
+  color: inherit;
   text-decoration: none;
-  transition: color var(--transition);
+  flex: 1;
 }
-
-.collection-title a:hover {
+.collection-card a:hover h2 {
   color: var(--primary);
 }
-
-.collection-excerpt {
-  font-size: 0.8125rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  margin-bottom: 10px;
+.collection-card h2,
+.collection-card p {
   display: -webkit-box;
-  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.6;
+  font-size: 1.05rem;
+  -webkit-line-clamp: 3;
 }
-
-.collection-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
-.collection-remove-btn {
-  flex-shrink: 0;
-  color: var(--text-muted);
-}
-
-.collection-remove-btn:hover {
-  color: var(--error) !important;
-  background: var(--error-light) !important;
-}
-
-.error-card {
-  padding: 40px 24px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  border-radius: var(--radius-lg);
-}
-
-.error-card p {
+.collection-card p {
+  font-weight: 400;
+  font-size: 0.925rem;
   color: var(--text-secondary);
-  font-size: 0.875rem;
+  margin-top: 6px;
+  -webkit-line-clamp: 2;
 }
-
-.empty-state {
-  padding: 80px 24px;
+.byline {
+  min-width: 0;
+  flex: 1 1 8rem;
+  gap: 3px 12px;
+}
+.byline span:first-child {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.remove-btn:enabled:hover {
+  color: var(--error);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.shelf-state {
+  margin-top: 28px;
   text-align: center;
-  border-radius: var(--radius-lg);
+  padding-block: 64px;
 }
-
-.empty-icon {
-  color: var(--text-muted);
-  opacity: 0.3;
+.shelf-state p {
   margin-bottom: 16px;
 }
-
-.empty-title {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 6px;
-}
-
-.empty-text {
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  margin-bottom: 20px;
-}
-
-.pagination-section {
-  display: flex;
-  align-items: center;
+nav {
   justify-content: center;
+  margin-top: 24px;
   gap: 16px;
-  padding-top: 24px;
-  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
 }
-
-.pagination-info {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
-@media (max-width: 768px) {
-  .collections-page {
-    padding: 16px;
+@media (max-width: 380px) {
+  .switch button,
+  nav button {
+    padding-inline: 12px;
   }
-
-  .collection-list.grid-view {
-    grid-template-columns: 1fr;
-  }
-
-  .collection-card {
-    flex-direction: column;
-    padding: 16px;
-    gap: 12px;
-  }
-
-  .page-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
+  .modes button {
+    padding-inline: 9px;
   }
 }
 </style>

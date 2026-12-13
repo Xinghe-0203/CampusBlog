@@ -4,73 +4,57 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.example.edu_project.entity.CirclePost;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
+/**
+ * 校友圈动态 Mapper 接口
+ * 【数据库兼容】MySQL/SQLite - 自定义 SQL 已移至 CirclePostMapper.xml
+ */
 @Mapper
 public interface CirclePostMapper extends BaseMapper<CirclePost> {
 
-    @Select("SELECT COUNT(DISTINCT user_id) FROM blog_circle_post WHERE create_time >= #{since} AND is_deleted = 0")
+    /** 写操作先按动态加锁，避免并发互动、编辑与删除基于旧快照回写。SQLite 同时获得写入许可。 */
+    @Update("UPDATE blog_circle_post SET id = id WHERE id = #{postId} AND is_deleted = 0")
+    void lockPost(@Param("postId") Long postId);
+
+    @Update("""
+            UPDATE blog_circle_post SET id = id
+            WHERE id = (SELECT post_id FROM blog_circle_comment WHERE id = #{id} AND is_deleted = 0)
+            """)
+    void lockForComment(@Param("id") Long commentId);
+
     Long countDistinctAuthorsSince(@Param("since") LocalDateTime since);
 
-    @Update("UPDATE blog_circle_post SET view_count = view_count + 1 WHERE id = #{id} AND is_deleted = 0")
     void incrementViewCount(@Param("id") Long id);
 
-    @Update("UPDATE blog_circle_post SET like_count = like_count + 1 WHERE id = #{id} AND is_deleted = 0")
     void incrementLikeCount(@Param("id") Long id);
 
-    @Update("UPDATE blog_circle_post SET like_count = like_count - 1 WHERE id = #{id} AND is_deleted = 0 AND like_count > 0")
     void decrementLikeCount(@Param("id") Long id);
 
-    @Update("UPDATE blog_circle_post SET comment_count = comment_count + 1 WHERE id = #{id} AND is_deleted = 0")
     void incrementCommentCount(@Param("id") Long id);
 
-    @Update("UPDATE blog_circle_post SET comment_count = comment_count - #{count} WHERE id = #{id} AND is_deleted = 0 AND comment_count >= #{count}")
     void decrementCommentCount(@Param("id") Long id, @Param("count") int count);
 
-    @Update("UPDATE blog_circle_post SET repost_count = repost_count + 1 WHERE id = #{id} AND is_deleted = 0")
     void incrementRepostCount(@Param("id") Long id);
 
-    @Update("UPDATE blog_circle_post SET repost_count = repost_count - 1 WHERE id = #{id} AND is_deleted = 0 AND repost_count > 0")
     void decrementRepostCount(@Param("id") Long id);
 
-    @Select("SELECT COUNT(*) FROM blog_circle_post WHERE (topic_ids LIKE '%' || #{topicId} || '%' OR topic_ids LIKE '%\"' || #{topicId} || \"%') AND status = 1 AND is_deleted = 0")
     Long countByTopicId(@Param("topicId") Long topicId);
 
-    @Select("<script>" +
-            "SELECT id, topic_ids FROM blog_circle_post " +
-            "WHERE topic_ids IS NOT NULL AND topic_ids != '' AND topic_ids != '[]' " +
-            "AND status = 1 AND is_deleted = 0" +
-            "</script>")
-    java.util.List<java.util.Map<String, Object>> selectTopicIdsRaw();
+    List<Map<String, Object>> countByTopicIdsRaw(@Param("topicIds") List<Long> topicIds);
 
-    default java.util.Map<Long, Long> countByTopicIds(java.util.List<Long> topicIds) {
-        if (topicIds == null || topicIds.isEmpty()) return new java.util.HashMap<>();
-        java.util.Map<Long, Long> result = new java.util.HashMap<>();
-        for (Long id : topicIds) result.put(id, 0L);
-        java.util.List<java.util.Map<String, Object>> rows = selectTopicIdsRaw();
-        for (java.util.Map<String, Object> row : rows) {
-            String json = (String) row.get("topic_ids");
-            if (json == null || json.isEmpty()) continue;
-            try {
-                json = json.trim();
-                if (json.startsWith("[") && json.endsWith("]")) {
-                    String inner = json.substring(1, json.length() - 1);
-                    if (inner.isEmpty()) continue;
-                    for (String s : inner.split(",")) {
-                        s = s.trim();
-                        if (s.isEmpty()) continue;
-                        if (s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length() - 1);
-                        try {
-                            Long tid = Long.parseLong(s);
-                            if (result.containsKey(tid)) result.put(tid, result.get(tid) + 1);
-                        } catch (NumberFormatException ignored) {}
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-        return result;
+    default Map<Long, Long> countByTopicIds(List<Long> topicIds) {
+        if (topicIds == null || topicIds.isEmpty()) return new HashMap<>();
+        return countByTopicIdsRaw(topicIds).stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        m -> ((Number) m.get("topicId")).longValue(),
+                        m -> ((Number) m.get("cnt")).longValue(),
+                        (a, b) -> a
+                ));
     }
 }

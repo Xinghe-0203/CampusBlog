@@ -1,0 +1,221 @@
+/* Shared geometry and material roles for the campus shell. Only floating UI blurs content. */
+:root {
+  color-scheme: light;
+  --campus-width: min(1180px, calc(100% - clamp(24px, 6vw, 80px)));
+  --font-display: var(--font-sans);
+  --text-muted: #696e79;
+  --text-secondary: #515763;
+  --journal-line: rgb(39 47 65 / 11%);
+  --journal-edge: rgb(39 47 65 / 12%);
+  --journal-shadow: 0 4px 14px rgb(35 52 79 / 5%);
+  --journal-glass: var(--surface);
+  --journal-paper: var(--surface);
+  --journal-tint: #edf0f4;
+  --bg-primary: #f1f5fa;
+  --background-gradient: linear-gradient(155deg, #eff5ff, #f7f8fa 44%, #eef4f7);
+  --campus-border: #dae3ef;
+  --campus-inset: rgb(48 80 124 / 7%);
+  --campus-shadow: 0 12px 34px rgb(29 57 101 / 6%), 0 2px 4px rgb(29 57 101 / 3%);
+  --campus-edge: rgb(255 255 255 / 85%);
+}
+
+.dark-mode {
+  --text-muted: #a5b0bf;
+  --journal-line: rgb(242 247 255 / 13%);
+  --journal-edge: rgb(242 247 255 / 18%);
+  --journal-glass: var(--surface);
+  --journal-paper: var(--surface);
+  --journal-tint: #2a303e;
+  --text-secondary: #bec8d8;
+  --campus-inset: rgb(174 199 238 / 10%);
+  --surface: #202733;
+  --campus-edge: rgb(230 240 255 / 10%);
+  --campus-border: #364252;
+  --campus-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+  --background-gradient: linear-gradient(155deg, #101827, #171c25 50%, #131c26);
+}
+
+#campus-blog {
+  --campus-nav: var(--surface);
+  --campus-filter: none;
+  --campus-panel: var(--surface);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media screen and (not (prefers-reduced-transparency: reduce)) and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+    #campus-blog[data-material='glass'] {
+      --campus-filter: blur(var(--campus-blur)) saturate(150%);
+      --journal-paper: linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--surface) 62%, transparent),
+        color-mix(in srgb, var(--surface) 90%, transparent)
+      );
+      --journal-glass: color-mix(in srgb, var(--surface) 56%, transparent);
+      --journal-tint: color-mix(in srgb, var(--text-muted) 10%, transparent);
+      --journal-edge: var(--campus-edge);
+      --journal-shadow:
+        inset 0 1px 1px var(--campus-edge), 0 0 0 1px var(--campus-inset),
+        0 6px 22px rgb(33 44 69 / 5%);
+      --campus-nav: color-mix(in srgb, var(--surface) 82%, transparent);
+      --campus-panel: linear-gradient(
+        140deg,
+        var(--surface) 44%,
+        color-mix(in srgb, var(--surface) 78%, transparent)
+      );
+      --campus-shadow:
+        inset 0 1px 0 var(--campus-edge), 0 10px 28px rgb(22 49 94 / 7%),
+        0 2px 3px rgb(22 49 94 / 4%);
+    }
+  }
+}
+html:has(.campus-dialog[open]) {
+  overflow: hidden;
+}
+:where([id]) {
+  scroll-margin-top: 90px;
+}
+#campus-blog
+  :is(
+    .sidebar-card,
+    .sidebar__section,
+    .feed-card,
+    .quick-composer,
+    .page-header.glass,
+    .rank-item.glass,
+    .search-box.glass,
+    .post-article
+  ) {
+  background: var(--campus-panel);
+  border: 1px solid var(--campus-border);
+  border-radius: var(--campus-radius);
+  box-shadow: var(--campus-shadow);
+}
+#campus-blog :is(.sidebar-card, .rank-item.glass, .feed-card):hover {
+  transform: none;
+}
+#campus-blog .post-article {
+  padding: clamp(20px, 4.7vw, 58px);
+  overflow-wrap: anywhere;
+  background: var(--journal-paper, var(--surface));
+  border-radius: var(--campus-radius, 36px);
+  border-color: var(--journal-edge, var(--border));
+  box-shadow: var(--journal-shadow, var(--campus-shadow));
+}
+#campus-blog .post-detail-page {
+  background: none;
+}
+#campus-blog .post-layout {
+  width: var(--campus-width);
+  padding-inline: 0;
+  max-width: 1080px;
+  gap: clamp(22px, 4vw, 52px);
+}
+#campus-blog .post-main {
+  max-width: 800px;
+}
+#campus-blog .post-detail-page .hero-cover {
+  width: var(--campus-width);
+  max-width: 1080px;
+  height: clamp(200px, 39vw, 392px);
+  margin: 0 auto 20px;
+  border-radius: var(--campus-radius, 36px);
+}
+#campus-blog .post-article .post-title {
+  font-family: var(--font-sans);
+  font-size: clamp(31px, 4.35vw, 53px);
+  line-height: 1.17;
+  letter-spacing: -0.055em;
+  margin-top: 0;
+}
+#campus-blog .post-article .post-header {
+  margin-bottom: clamp(22px, 4vw, 42px);
+}
+#campus-blog .post-article .author-card {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: clamp(20px, 4vw, 36px);
+  border-width: 1px 0;
+  border-radius: 0;
+  border-color: var(--border);
+  background: transparent;
+  box-shadow: none;
+}
+#campus-blog .post-article .author-info {
+  min-width: 0;
+}
+#campus-blog .post-detail-page :is(.toc-card, .info-card) {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  padding-inline: 10px;
+}
+#campus-blog .post-detail-page .sidebar-actions {
+  background: var(--journal-glass, var(--surface));
+  border-radius: 26px;
+  border-color: var(--journal-edge, var(--border));
+}
+#campus-blog .post-article :is(.markdown-body, .markdown-body p, .markdown-body li) {
+  font-size: var(--reading-size);
+  color: var(--text-primary);
+  line-height: 1.85;
+}
+#campus-blog .post-article :is(table, pre) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+#campus-blog .post-article table {
+  display: block;
+}
+#campus-blog .circle-layout {
+  grid-template-columns: minmax(190px, 260px) minmax(0, 1fr);
+  gap: 24px;
+}
+#campus-blog .circle-main {
+  max-width: none;
+}
+#campus-blog .circle-layout .sidebar__section {
+  position: static;
+}
+#campus-blog .circle-layout :is(.feed-card, .sidebar__topic-chip) {
+  overflow-wrap: anywhere;
+}
+#campus-blog .rank-item .rank-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#campus-blog .rank-item .rank-title {
+  flex-wrap: wrap;
+}
+#campus-blog .trending-page .rank-item {
+  padding: 18px 22px;
+}
+#campus-blog .sidebar-card,
+#campus-blog .sidebar__section {
+  padding: 20px;
+}
+#campus-blog .sidebar-title {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+#campus-blog .sidebar-title::after {
+  display: none;
+}
+@media (max-width: 768px) {
+  #campus-blog .circle-layout {
+    gap: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #campus-blog .circle-layout > .sidebar {
+    display: none;
+  }
+  #campus-blog .post-layout {
+    display: block;
+  }
+  #campus-blog .post-article .post-actions {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  #campus-blog .trending-page .rank-item {
+    padding: 14px;
+  }
+}
