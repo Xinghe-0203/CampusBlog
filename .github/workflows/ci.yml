@@ -92,5 +92,20 @@ jobs:
         run: |
           docker run -d --name campus-ci -p 127.0.0.1:8825:8825 -e ADMIN_DEFAULT_PASSWORD=CiOnlyDemo928! campus-ci
           trap 'docker rm -f campus-ci >/dev/null' EXIT
-          curl --retry 25 --retry-delay 2 --retry-connrefused --fail --silent --show-error http://127.0.0.1:8825/actuator/health
-          curl --fail --silent --show-error http://127.0.0.1:8825/ | grep -q '/assets/'
+          # Docker can accept and reset connections before the JVM starts listening.
+          ready=0
+          for attempt in {1..40}; do
+            if health=$(curl --noproxy '*' --max-time 2 -fsS http://127.0.0.1:8825/actuator/health 2>/dev/null) \
+              && [[ "$health" == *'"status":"UP"'* ]]; then
+              ready=1
+              break
+            fi
+            if [[ $(docker inspect -f '{{.State.Running}}' campus-ci) != true ]]; then break; fi
+            sleep 2
+          done
+          if (( ! ready )); then
+            docker logs --tail 80 campus-ci
+            exit 1
+          fi
+          page=$(curl --noproxy '*' --max-time 5 -fsS http://127.0.0.1:8825/)
+          [[ "$page" == *'/assets/'* && "$page" == *'校园圈'* ]]
